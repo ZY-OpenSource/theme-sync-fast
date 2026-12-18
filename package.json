@@ -1,0 +1,42 @@
+{
+  "name": "theme-sync-fast",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Incremental Shopify draft theme transfers with bounded concurrency and verified uploads",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "theme-sync-fast": "./bin/theme-sync-fast.js"
+  },
+  "exports": "./src/sync.js",
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "README.zh-CN.md"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "prepublishOnly": "npm test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZY-OpenSource/theme-sync-fast.git"
+  },
+  "homepage": "https://github.com/ZY-OpenSource/theme-sync-fast#readme",
+  "bugs": {
+    "url": "https://github.com/ZY-OpenSource/theme-sync-fast/issues"
+  },
+  "keywords": [
+    "shopify",
+    "theme",
+    "theme-access",
+    "cli"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  }
+}
