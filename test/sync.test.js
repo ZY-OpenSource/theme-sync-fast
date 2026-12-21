@@ -371,7 +371,10 @@ test('README examples resolve the documented targets in both languages', async t
   for (const path of ['README.md', 'README.zh-CN.md']) {
     const doc = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
     const blocks = [...doc.matchAll(/\x60{3}json\n([^\x60]+)\x60{3}/g)];
-    assert.equal(blocks.length, 4);
+    assert.equal(blocks.length, 5);
+    const generated = JSON.parse(blocks.pop()[1]);
+    assert.equal(generated.password, 'shptka_****A1B2');
+    assert.equal(generated.store, '****.myshopify.com');
     for (const [i, match] of blocks.entries()) {
       edit(match[1], 'theme-sync-fast.json');
       const resolve = command => workspacePolicy(directory, { command });
@@ -437,4 +440,58 @@ test('credential helpers use native prompts with no password argument', async ()
     assert.ok(!JSON.stringify(calls).includes(value));
     assert.throws(() => storedToken(store, false, () => ({ status: 1 }), platform), /login/);
   }
+});
+
+test('protect verifies the profile before replacing configuration and masks both targets', async t => {
+  const { protectWorkspace, workspacePolicy } = await import('../src/policy.js');
+  const { directory, edit, read } = setup(t);
+  const path = 'theme-sync-fast.json';
+  const config = {
+    store: 'example.myshopify.com',
+    pull: { theme: '123456789', role: 'MAIN', enabled: true },
+    push: { theme: '987654321', role: 'UNPUBLISHED', enabled: false }
+  };
+  edit(JSON.stringify(config), path);
+  const secret = 'shptka_exampleA1B2';
+  const records = new Map();
+  const access = (key, value) => value ? records.set(key, value) : records.get(key);
+  assert.throws(() => protectWorkspace(directory, secret, () => null), /readback/);
+  assert.deepEqual(JSON.parse(read(path)), config);
+  protectWorkspace(directory, secret, access);
+  const visible = JSON.parse(read(path));
+  assert.equal(visible.store, '****.myshopify.com');
+  assert.equal(visible.password, 'shptka_****A1B2');
+  assert.equal(visible.pull.theme, '12345****');
+  assert.equal(visible.push.theme, '98765****');
+  assert.doesNotMatch(read(path).toString(), /example|123456789|987654321/);
+  const resolve = command => workspacePolicy(directory, { command }, access);
+  assert.equal(resolve('status').theme, config.pull.theme);
+  assert.equal(resolve('pull').token, secret);
+  assert.ok(!JSON.stringify(resolve('pull')).includes(secret));
+  assert.throws(() => resolve('push'), /disabled/);
+  visible.push.enabled = true;
+  edit(JSON.stringify(visible), path);
+  assert.equal(resolve('push').theme, config.push.theme);
+  visible.push.role = 'MAIN';
+  edit(JSON.stringify(visible), path);
+  assert.throws(() => resolve('push'), /does not match/);
+  records.clear();
+  assert.throws(() => resolve('status'), /Invalid/);
+});
+
+test('native profile pipe keeps secrets out of argv and errors', async () => {
+  const { vault } = await import('../src/vault.js');
+  const id = 'a'.repeat(32);
+  const record = { token: 'shptka_fixture' };
+  const payload = Buffer.from(JSON.stringify(record)).toString('base64url');
+  for (const system of ['linux','darwin', ...(process.platform === 'win32' ? ['win32'] : [])]) {
+    vault(id, record, (_,args,options) => {
+      assert.ok(options.input.includes(payload));
+      assert.ok(!args.join(' ').includes(payload));
+      return { status: 0 };
+    }, system);
+    assert.deepEqual(vault(id, undefined, () => ({status: 0, stdout: payload}), system), record);
+    assert.throws(() => vault(id, undefined, () => ({status: 1, stdout: payload}), system), /Cannot access/);
+  }
+  assert.throws(() => vault('../invalid'), /Cannot access/);
 });

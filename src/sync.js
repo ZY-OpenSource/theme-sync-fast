@@ -28,7 +28,7 @@ export async function sync(options) {
   const policy = workspacePolicy(root, options);
   const { store, theme, source } = policy;
   const crossPush = command === 'push' && source && source !== theme;
-  const api = themeClient({ ...options, store, theme, command, apply, expectedRole: policy.role });
+  const api = themeClient({ ...options, token: options.token ?? policy.token, store, theme, command, apply, expectedRole: policy.role });
   const inventory = await api.inventory();
   if (!inventory.size) throw Error('Empty remote inventory');
   const names = auto ? themeFiles(root) : files.length ? [...files] : [...inventory.keys()];
@@ -182,3 +182,5 @@ export async function sync(options) {
     if (writing) rmdirSync(lock);
   }
 }
+
+export { protectWorkspace, workspaceConfig, workspaceToken } from './policy.js';

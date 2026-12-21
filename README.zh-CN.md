@@ -1,6 +1,6 @@
 # theme-sync-fast 使用说明
 
-正式主题和草稿主题都支持拉取、检查差异、预览和上传。0.5.0 支持在每个目录独立配置拉取和上传。工具不会发布或删除主题，无需安装 Shopify CLI。
+正式主题和草稿主题都支持拉取、检查差异、预览和上传。0.6.0 支持在每个目录独立配置拉取和上传。工具不会发布或删除主题，无需安装 Shopify CLI。
 
 ## 1. 获取密码、店铺域名和主题 ID
 
@@ -12,14 +12,14 @@
 ## 2. 安装
 
 ```sh
-npm install -g theme-sync-fast@0.5.0
+npm install -g theme-sync-fast@0.6.0
 ```
 
-Mac、Windows 和 Linux 使用相同的命令。PowerShell 如遇脚本执行限制，可用 `theme-sync-fast.cmd`。已有 0.4.0 配置的项目可直接跳到第 4 节。
+Mac、Windows 和 Linux 使用相同的命令。PowerShell 如遇脚本执行限制，可用 `theme-sync-fast.cmd`。已有 0.4.0 或 0.5.0 配置的项目可直接跳到第 4 节。
 
 ## 3. 分别配置拉取和上传
 
-进入主题项目根目录。首次拉取建议用空目录。新建 `theme-sync-fast.json`，选下面一组示例，填入第 1 节取得的完整域名和主题 ID。示例中 `123456789` 是正式主题，`987654321` 是草稿。密码由第 4 节的 `login` 单独保存。配置文件不接受密码字段。
+进入主题项目根目录。首次拉取建议用空目录。新建 `theme-sync-fast.json`，选下面一组示例，填入第 1 节取得的完整域名和主题 ID。示例中 `123456789` 是正式主题，`987654321` 是草稿。密码由第 4 节的 `login` 单独保存。初始配置不填密码。
 
 如果不想把完整店铺域名和主题 ID 提交到 Git，请在首次提交前将 `theme-sync-fast.json` 和 `.theme-sync-fast/` 加入 `.gitignore`。已跟踪的文件仍会被 Git 记录。
 
@@ -79,7 +79,7 @@ Mac、Windows 和 Linux 使用相同的命令。PowerShell 如遇脚本执行限
 
 五个字段都要填写。店铺、主题 ID 字符串和 Shopify 返回的角色必须匹配。草稿请填自己的 ID 和 `UNPUBLISHED`。关闭 `push` 会禁止预览和上传。关闭 `pull` 会禁止拉取到本地，仍可执行 `status` 和上传所需的远程校验。配置只在该目录内对本工具生效，不会修改 Shopify 账号权限。
 
-**正式主题上传后会直接影响店铺。** 请在上传前核对配置中的完整主题 ID 和预览结果。
+**正式主题上传后会直接影响店铺。** 保护前核对完整主题 ID，上传前核对预览结果。
 
 ## 4. 登录一次，日常使用短命令
 
@@ -89,7 +89,30 @@ Mac、Windows 和 Linux 使用相同的命令。PowerShell 如遇脚本执行限
 theme-sync-fast login
 ```
 
-保存后只显示类似 `shptka_****A1B2` 的提示。macOS 使用钥匙串，Windows 使用当前用户的 DPAPI 加密文件，Linux 使用 Secret Service（需要 `/usr/bin/secret-tool`）。密码按店铺保存在项目外。已设置的 `SHOPIFY_CLI_THEME_TOKEN` 优先于本机凭据，适合 CI 或没有系统凭据库的环境。保存成功后用 `status` 验证访问。
+已有 0.5.0 保存的密码，或已设置对应店铺的 `SHOPIFY_CLI_THEME_TOKEN`，可以跳过登录，在原配置所在目录执行一次：
+
+```sh
+theme-sync-fast protect
+```
+
+有配置文件时，`login` 和 `protect` 会把完整域名、两个主题 ID 和密码保存到本机，回读核对成功后才替换 `theme-sync-fast.json`。macOS 使用钥匙串，Windows 使用当前用户的 DPAPI 加密文件，Linux 使用 Secret Service（需要 `/usr/bin/secret-tool`）。用 `status` 验证店铺访问。
+
+**以下是示例三完成保护后的样子，不能直接复制当作初始配置。**
+
+```json
+{
+  "profile": "0123456789abcdef0123456789abcdef",
+  "store": "****.myshopify.com",
+  "password": "shptka_****A1B2",
+  "pull": { "enabled": true, "theme": "12345****", "role": "MAIN" },
+  "push": { "enabled": true, "theme": "98765****", "role": "UNPUBLISHED" }
+}
+```
+
+- `profile` 是本机凭据的随机编号。`password` 只显示前缀和末四位。星号不能还原密码。店铺隐藏首段，主题 ID 隐藏末四位。
+- 可修改 `enabled` 控制对应方向。不要手改编号、打码字段或角色。切换主题、换电脑或丢失凭据时，按第 3 节重新填写完整配置，再运行 `login`。旧凭据不会自动撤销。
+- 受保护的配置必须能读取本机凭据，读取失败会停止。环境变量优先提供请求密码，不能恢复隐藏的目标。CI 可使用未打码的本地配置和环境变量。
+- 打码不会清除 Git 历史或快照。请忽略配置和 `.theme-sync-fast/`。不要把完整密码写入 JSON 或提交到 Git。
 
 ### 拉取和检查
 
@@ -98,7 +121,7 @@ theme-sync-fast pull
 theme-sync-fast status
 ```
 
-默认使用当前目录，切换目录可用 `--path ./work`。配置中已有店铺和主题，无需重复输入。手动传入的 `--store` 和 `--theme` 必须与对应方向一致。`status` 检查拉取来源。终端显示 `****.myshopify.com` 和 `12345****`。打码仅针对终端输出，配置、快照和 Node.js 库仍使用完整值。
+默认使用当前目录，切换目录可用 `--path ./work`。配置中已有店铺和主题，无需重复输入。手动传入的 `--store` 和 `--theme` 必须与对应方向一致。`status` 检查拉取来源。终端显示 `****.myshopify.com` 和 `12345****`。保护后的配置也会打码。快照和 Node.js 库仍使用完整值。
 
 ### 预览和上传
 
@@ -108,7 +131,7 @@ theme-sync-fast status
 theme-sync-fast push
 ```
 
-默认扫描八个主题目录下常用格式的修改和新增文件，包括 Liquid、JSON、JS、CSS、图片和字体。不会扫描项目根目录的配置、隐藏文件或源码映射文件。不会删除远端文件。工具不读取 Git 忽略规则，也不执行构建，请核对 `changes`、`role` 和配置中的完整目标。
+默认扫描八个主题目录下常用格式的修改和新增文件，包括 Liquid、JSON、JS、CSS、图片和字体。不会扫描项目根目录的配置、隐藏文件或源码映射文件。不会删除远端文件。工具不读取 Git 忽略规则，也不执行构建，请核对 `changes`、`role` 和目标主题。
 
 跨主题时，未改动的来源文件会列在 `sourceUnchanged` 中并跳过。首次上传每个改动文件前必须先预览，以记录目标状态。`targetDifferences` 表示目标与来源快照已有差异。**上传会替换整个文件**，请先手动合并需要保留的内容。目标在预览后被改动会阻止上传。
 

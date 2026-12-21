@@ -21,14 +21,14 @@ Without a configuration file, both roles allow pulls and only drafts allow pushe
 ## 2. Install
 
 ```sh
-npm install -g theme-sync-fast@0.5.0
+npm install -g theme-sync-fast@0.6.0
 ```
 
-Use the same commands on macOS, Windows and Linux. In PowerShell use `theme-sync-fast.cmd` if script execution is restricted. Existing 0.4.0 workspaces can skip to section 4.
+Use the same commands on macOS, Windows and Linux. In PowerShell use `theme-sync-fast.cmd` if script execution is restricted. Existing 0.4.0 or 0.5.0 workspaces can skip to section 4.
 
 ## 3. Configure a workspace
 
-Enter your theme root. Start with an empty folder for a first pull. Create `theme-sync-fast.json`, copy one example and substitute the full domain and IDs from section 1. The examples use `123456789` for live and `987654321` for draft. The file rejects password fields. Use `login` in section 4 to save the password separately.
+Enter your theme root. Start with an empty folder for a first pull. Create `theme-sync-fast.json`, copy one example and substitute the full domain and IDs from section 1. The examples use `123456789` for live and `987654321` for draft. Omit the password from initial configuration. Use `login` in section 4 to save the password separately.
 
 To keep the full store and IDs private, ignore `theme-sync-fast.json` and `.theme-sync-fast/` in Git before committing. Git still tracks previously committed files.
 
@@ -88,7 +88,7 @@ The five-field format still works. The following example explicitly enables live
 
 Supply all five fields. The store, numeric ID string and Shopify role must match. For a draft use `UNPUBLISHED` and its own ID. Set `push` to false to disable previews and uploads. Set `pull` to false to disable downloads to disk. Status and the remote checks required for uploads still read Shopify. These settings govern this tool in this directory only. They do not change Shopify account permissions.
 
-**Live uploads immediately affect the storefront.** Verify the full ID in the configuration and review the preview first.
+**Live uploads immediately affect the storefront.** Verify the full ID before protection and review the preview before uploading.
 
 ## 4. Log in once and use short commands
 
@@ -98,7 +98,30 @@ Run this from the configured directory. Paste the Theme Access password at the h
 theme-sync-fast login
 ```
 
-The confirmation shows only a hint such as `shptka_****A1B2`. Passwords are stored per store outside the project using macOS Keychain, Windows user-bound DPAPI encryption or Linux Secret Service (requires `/usr/bin/secret-tool`). For CI or systems without native storage, set `SHOPIFY_CLI_THEME_TOKEN`. It takes precedence over saved credentials. Run `status` to check access.
+If the correct store password is already saved by 0.5.0 or set in `SHOPIFY_CLI_THEME_TOKEN`, skip login and run once in the configured project.
+
+```sh
+theme-sync-fast protect
+```
+
+With a configuration present, both commands save the full domain, theme IDs and password outside the project. They verify the saved values before replacing `theme-sync-fast.json`. Storage uses macOS Keychain, Windows user-bound DPAPI encryption or Linux Secret Service (requires `/usr/bin/secret-tool`). Run `status` to verify access.
+
+**Example 3 after protection. This is generated output. Use section 3 for initial setup.**
+
+```json
+{
+  "profile": "0123456789abcdef0123456789abcdef",
+  "store": "****.myshopify.com",
+  "password": "shptka_****A1B2",
+  "pull": { "enabled": true, "theme": "12345****", "role": "MAIN" },
+  "push": { "enabled": true, "theme": "98765****", "role": "UNPUBLISHED" }
+}
+```
+
+- `profile` is a random local credential identifier. The password hint preserves the prefix and final four characters. The first store label and final four ID digits are masked.
+- Edit `enabled` to control each direction. Leave the identifier, hints and roles intact. To change themes, move computers or recover lost credentials, recreate the full section 3 configuration and run `login`. Old credentials are not automatically revoked.
+- Missing local profiles block sync. The environment token overrides the request password but cannot restore hidden targets. CI can use an unmasked local config and the environment variable.
+- Masking leaves Git history and snapshots intact. Ignore the config file and `.theme-sync-fast/`. Never put a complete password in JSON or Git.
 
 ### Pull and check the source
 
@@ -107,7 +130,7 @@ theme-sync-fast pull
 theme-sync-fast status
 ```
 
-The CLI defaults to the current directory. Use `--path ./work` to select another. Optional `--store` and `--theme` must match the configured direction. Status checks the pull source. CLI reports show `****.myshopify.com` and `12345****`. Config files, snapshots and Node.js library results retain full values.
+The CLI defaults to the current directory. Use `--path ./work` to select another. Optional `--store` and `--theme` must match the configured direction. Status checks the pull source. CLI reports show `****.myshopify.com` and `12345****`. Protected configs also mask identifiers. Snapshots and library results retain full values.
 
 ### Preview and upload
 
@@ -117,7 +140,7 @@ Stop here for read-only projects. Otherwise run a full pull once, edit local fil
 theme-sync-fast push
 ```
 
-Automatic discovery scans the eight theme folders for changed and new common theme files including Liquid, JSON, JS, CSS, images and fonts. It skips root configuration, hidden files and source maps. Git ignore rules do not filter uploads. Review `changes`, `role` and the full configured destination.
+Automatic discovery scans the eight theme folders for changed and new common theme files including Liquid, JSON, JS, CSS, images and fonts. It skips root configuration, hidden files and source maps. Git ignore rules do not filter uploads. Review `changes`, `role` and the intended destination.
 
 Cross-theme pushes skip unedited source files under `sourceUnchanged`. Preview each changed file before its first upload to record the destination state. Files in `targetDifferences` differ from the source snapshot. **Uploads replace entire files.** Manually merge any destination edits you need to keep. A target file changed after preview blocks its upload.
 
@@ -152,7 +175,7 @@ Output is JSON on stdout. Diagnostics go to stderr. Exit code 1 signals failure.
 
 ## Library
 
-Install locally with `npm install theme-sync-fast@0.5.0`.
+Install locally with `npm install theme-sync-fast@0.6.0`.
 
 ```js
 import { sync } from 'theme-sync-fast';

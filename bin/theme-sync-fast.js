@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { workspacePolicy } from '../src/policy.js';
+import { workspacePolicy, protectWorkspace } from '../src/policy.js';
 import { maskStore, maskTheme, maskToken, storedToken } from '../src/credentials.js';
 import { sync } from '../src/sync.js';
 
-const help = `theme-sync-fast <login|status|pull|push> [--path DIR] [--store SHOP.myshopify.com --theme ID] [options]
+const help = `theme-sync-fast <login|protect|status|pull|push> [--path DIR] [--store SHOP.myshopify.com --theme ID] [options]
 
   login             Save a Theme Access password for the configured store.
+  protect           Mask an existing configuration using a saved password.
   --path DIR        Workspace (default: current directory).
   --only FILE       Exact theme path, repeatable. Omit to scan theme files.
   --concurrency N   Maximum simultaneous requests (1-8, default 8).
@@ -29,21 +30,25 @@ try {
   if (values.help || !process.argv.slice(2).length) console.log(help);
   else {
     const [command] = positionals;
-    if (positionals.length !== 1 || !['login', 'pull', 'status', 'push'].includes(command))
+    if (positionals.length !== 1 || !['login', 'protect', 'pull', 'status', 'push'].includes(command))
       throw Error('Expected one command. See --help');
     const directory = values.path ?? process.cwd();
+    const setup = command === 'login' || command === 'protect';
     const policy = workspacePolicy(directory, { store: values.store, theme: values.theme,
-      command: command === 'login' ? 'status' : command });
-    if (command === 'login') {
+      command: setup ? 'status' : command });
+    if (setup) {
       if (values.apply || values.only || values.theme || values.concurrency)
         throw Error('Login accepts only --path and --store');
-      if (!process.stdin.isTTY) throw Error('Use an interactive terminal or set SHOPIFY_CLI_THEME_TOKEN');
-      console.error('Enter the Theme Access password for ' + maskStore(policy.store));
-      token = storedToken(policy.store, true);
+      if (command === 'protect' && !policy.source) throw Error('Create theme-sync-fast.json first');
+      if (command === 'login' && !process.stdin.isTTY) throw Error('Use an interactive terminal or set SHOPIFY_CLI_THEME_TOKEN');
+      if (command === 'login') console.error('Enter the Theme Access password for ' + maskStore(policy.store));
+      token = command === 'login' ? storedToken(policy.store, true) :
+        (token || policy.token || storedToken(policy.store));
+      if (policy.source) protectWorkspace(directory, token);
       console.log('Saved ' + maskToken(token) + '. Run status to check access.');
     } else {
       const start = performance.now();
-      token ||= storedToken(policy.store);
+      token ||= policy.token || storedToken(policy.store);
       const result = await sync({ command, store: policy.store, theme: policy.theme, token, directory,
         files: values.only, auto: command === 'push' && !values.only,
         apply: values.apply, concurrency: Number(values.concurrency ?? 8) });
