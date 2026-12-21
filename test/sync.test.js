@@ -44,7 +44,7 @@ function setup(t) {
     if (v.body) {
       assert.ok(v.names.length <= 10);
       state.reads++;
-      if (state.reads === state.publishAt) state.role = 'MAIN';
+      if (state.reads === state.publishAt) state.role = state.nextRole ?? 'MAIN';
       state.peak = Math.max(state.peak, ++state.active);
       await pause(5);
       state.active--;
@@ -61,7 +61,10 @@ function setup(t) {
     return Response.json({ data: { theme: { id: v.id, role: state.role,
       files: { nodes, pageInfo: { hasNextPage: more, endCursor: 'next' } } } } });
   });
-  return { directory, remote, state, run, push, read, edit };
+  const configure = (overrides = {}) => edit(JSON.stringify({
+    store: options.store, theme: options.theme, role: state.role, pull: true, push: true, ...overrides
+  }), 'theme-sync-fast.json');
+  return { directory, remote, state, run, push, read, edit, configure };
 }
 
 test('cold, warm, selective and conflicting refreshes', async t => {
@@ -133,7 +136,7 @@ for (const mode of ['timeout', 'corrupt']) test(mode + ' preserves baseline with
   const initial = read(snapshot);
   edit('edited');
   state[mode] = true;
-  await assert.rejects(push(), /Check the draft/);
+  await assert.rejects(push(), /Check the target theme/);
   assert.deepEqual(read(snapshot), initial);
   assert.deepEqual(state.writes, [1]);
 });
@@ -185,7 +188,7 @@ test('prevent changing stores within a workspace', async t => {
   assert.deepEqual(state.writes, []);
 });
 
-test('live full, status, incremental and selective reads never allow preview or write', async t => {
+test('unconfigured live workspace allows reads only', async t => {
   const { run, remote, read, edit, state } = setup(t);
   state.role = 'MAIN';
   const second = 'assets/other.js';
@@ -199,7 +202,7 @@ test('live full, status, incremental and selective reads never allow preview or 
   edit('mine');
   assert.deepEqual((await run('pull')).preserved, [file]);
   for (const apply of [false, true])
-    await assert.rejects(run('push', { files: [file], apply }), /unpublished draft/);
+    await assert.rejects(run('push', { files: [file], apply }), /theme-sync-fast.json/);
   assert.deepEqual(state.writes, []);
 });
 
@@ -215,6 +218,75 @@ test('publication during last preflight prevents the mutation', async t => {
   await run('pull');
   edit('changed');
   state.publishAt = 3;
-  await assert.rejects(push(), /unpublished draft/);
+  await assert.rejects(push(), /role changed/);
+  assert.deepEqual(state.writes, []);
+});
+
+test('explicit live upload backs up remote bytes and verifies the result', async t => {
+  const { run, remote, state, edit, configure } = setup(t);
+  state.role = 'MAIN';
+  configure();
+  await run('pull');
+  edit('live edit');
+  const options = { files: [file], apply: true };
+  const preview = await run('push', { files: [file] });
+  assert.equal(preview.preview, true);
+  assert.deepEqual(preview.changes, [file]);
+  assert.deepEqual(state.writes, []);
+  const result = await run('push', options);
+  assert.equal(result.role, 'MAIN');
+  assert.equal(result.verified, 1);
+  assert.equal(readFileSync(join(result.backup, file), 'utf8'), 'original');
+  assert.equal(remote.get(file).toString(), 'live edit');
+  assert.equal((await run('push', options)).unchanged, 1);
+  edit('another edit');
+  remote.set(file, Buffer.from('concurrent'));
+  await assert.rejects(run('push', options), /Remote conflict/);
+  assert.deepEqual(state.writes, [1]);
+});
+
+test('workspace policy pins store, theme and role and rejects invalid settings', async t => {
+  const { run, state, configure, edit, push } = setup(t);
+  for (const invalid of [{ push: 'true' }, { role: 'DEVELOPMENT' }, { pull: null }, { typo: true },
+    { theme: '456' }, { store: 'other.myshopify.com' }]) {
+    configure(invalid);
+    await assert.rejects(push(), /theme-sync-fast.json/);
+  }
+  edit('{', 'theme-sync-fast.json');
+  await assert.rejects(run('pull'), /Invalid JSON/);
+  configure({ role: 'MAIN' });
+  await assert.rejects(push(), /Expected MAIN/);
+  configure();
+  state.role = 'MAIN';
+  await assert.rejects(push(), /Expected UNPUBLISHED/);
+  assert.deepEqual(state.writes, []);
+});
+
+test('pull and push switches are independent for both roles', async t => {
+  const { run, state, configure, edit, push } = setup(t);
+  for (const role of ['MAIN', 'UNPUBLISHED']) {
+    state.role = role;
+    configure({ push: false });
+    await run('pull');
+    edit(role);
+    await assert.rejects(run('push', { files: [file] }), /push disabled/);
+    await assert.rejects(push(), /push disabled/);
+    configure({ pull: false });
+    await assert.rejects(run('pull'), /pull disabled/);
+    assert.equal((await run('status')).role, role);
+    assert.equal((await push()).verified, 1);
+  }
+  assert.deepEqual(state.writes, [1, 1]);
+});
+
+test('live theme becoming unpublished before write aborts the upload', async t => {
+  const { run, state, edit, configure } = setup(t);
+  state.role = 'MAIN';
+  configure();
+  await run('pull');
+  edit('changed');
+  state.publishAt = 3;
+  state.nextRole = 'UNPUBLISHED';
+  await assert.rejects(run('push', { files: [file], apply: true }), /role changed/);
   assert.deepEqual(state.writes, []);
 });

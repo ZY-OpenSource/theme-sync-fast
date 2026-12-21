@@ -9,7 +9,9 @@ const help = `theme-sync-fast <status|pull|push> --store SHOP.myshopify.com --th
   --apply           Execute a push. Without it push is a preview.
   --help            Show this message.
 
-Pull and status accept live and unpublished themes. Push is draft-only.
+Configure store, theme, role, pull and push in DIR/theme-sync-fast.json.
+Without it, both roles allow pulls and only drafts allow pushes.
+Live uploads require role MAIN and push enabled. Changes affect the store immediately.
 Use a separate path for each theme. Supply SHOPIFY_CLI_THEME_TOKEN through
 the environment. Pull before editing. No remote deletion or publishing.`;
 

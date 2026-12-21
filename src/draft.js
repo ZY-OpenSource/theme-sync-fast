@@ -3,7 +3,7 @@ import { check, pool, retryRead, scheduler } from './transfer.js';
 import { hash, validate } from './files.js';
 
 const endpoint = 'https://theme-kit-access.shopifyapps.com/cli/admin/api/2026-04/graphql.json';
-const filesQuery = `query DraftFiles($id: ID!, $first: Int!, $after: String, $names: [String!], $body: Boolean!) {
+const filesQuery = `query ThemeFiles($id: ID!, $first: Int!, $after: String, $names: [String!], $body: Boolean!) {
   theme(id: $id) {
     role id
     files(first: $first, after: $after, filenames: $names) {
@@ -19,7 +19,7 @@ const filesQuery = `query DraftFiles($id: ID!, $first: Int!, $after: String, $na
     }
   }
 }`;
-const update = `mutation SaveDraft($id: ID!, $files: [OnlineStoreThemeFilesUpsertFileInput!]!) {
+const update = `mutation SaveTheme($id: ID!, $files: [OnlineStoreThemeFilesUpsertFileInput!]!) {
   themeFilesUpsert(themeId: $id, files: $files) {
     job { done id }
     upsertedThemeFiles { filename }
@@ -50,17 +50,18 @@ function* writeGroups(changes) {
   if (batch.length) yield batch;
 }
 
-export function themeClient({ command, store, theme, token, concurrency = 8 }) {
+export function themeClient({ command, apply, expectedRole, store, theme, token, concurrency = 8 }) {
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(store) || typeof theme !== 'string' ||
       !/^[1-9]\d*$/.test(theme)) throw Error('Specify a myshopify.com store and numeric theme ID');
   if (!/^shptka_\S+$/.test(token)) throw Error('Set SHOPIFY_CLI_THEME_TOKEN to a Theme Access password');
-  const readOnly = command === 'pull' || command === 'status';
   let role;
   function assertRole(target) {
     if (target?.id !== id) throw Error('Theme ID missing or mismatched');
-    if (target.role !== 'UNPUBLISHED' && !(readOnly && target.role === 'MAIN'))
-      throw Error(readOnly ? 'Only live and unpublished themes can be read' : 'Push requires an unpublished draft');
+    if (!['UNPUBLISHED', 'MAIN'].includes(target.role))
+      throw Error('Only live and unpublished themes are supported');
     if (role && target.role !== role) throw Error('Theme role changed during sync. Retry after reviewing the target.');
+    if (expectedRole && target.role !== expectedRole)
+      throw Error('Expected ' + expectedRole + ', got ' + target.role + '. Check theme-sync-fast.json');
     role = target.role;
   }
   const slots = scheduler(concurrency);
@@ -68,7 +69,7 @@ export function themeClient({ command, store, theme, token, concurrency = 8 }) {
   async function request(query, variables, guard) {
     return slots.run(async () => {
       guard?.();
-      if (query === update && (command !== 'push' || role !== 'UNPUBLISHED'))
+      if (query === update && (command !== 'push' || apply !== true || !expectedRole || role !== expectedRole))
         throw Error('Cannot write to this theme');
       const response = await fetch(endpoint, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60000),

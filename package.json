@@ -1,8 +1,8 @@
 {
   "name": "theme-sync-fast",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
-  "description": "Pull live and draft Shopify themes with bounded concurrency and verified draft-only uploads",
+  "description": "Pull and push live and draft Shopify themes with bounded concurrency and verified uploads",
   "type": "module",
   "engines": {
     "node": ">=22"

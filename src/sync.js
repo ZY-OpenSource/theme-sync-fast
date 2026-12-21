@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { workspacePolicy } from './policy.js';
 import { themeClient } from './draft.js';
 import { checked, hash, read, validate, write } from './files.js';
 
@@ -21,9 +22,10 @@ export async function sync(options) {
   if (command === 'push' && !files.length) throw Error('Push requires explicit file paths');
   if (apply && (command !== 'push' || apply !== true)) throw Error('Only push accepts --apply');
   unique(files);
-  const api = themeClient({ ...options, command });
   if (command === 'pull') mkdirSync(resolve(directory), { recursive: true });
   const root = realpathSync(directory);
+  const policy = workspacePolicy(root, { store, theme, command });
+  const api = themeClient({ ...options, command, apply, expectedRole: policy.role });
   const inventory = await api.inventory();
   if (!inventory.size) throw Error('Empty remote inventory');
   unique(new Set([...inventory.keys(), ...files]));
@@ -115,7 +117,7 @@ export async function sync(options) {
       commit();
       journal('verified');
     } catch (e) {
-      throw Error(e.message + '. Check the draft before retrying. Backup: ' + log);
+      throw Error(e.message + '. Check the target theme before retrying. Backup: ' + log);
     }
     return report;
   } finally {
