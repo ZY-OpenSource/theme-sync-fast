@@ -31,9 +31,12 @@ function load(root, access = vault) {
       if (!validTarget(saved[direction]) || typeof target?.enabled !== 'boolean') invalid();
       resolved[direction] = { ...saved[direction], enabled: target.enabled };
     }
-    if (!isDeepStrictEqual(config, masked(config.profile, resolved, saved.token)))
+    // Accept complete 0.6.0 profiles until the user refreshes their hints.
+    const legacyMask = id => id.slice(0, -4) + '****';
+    if (!isDeepStrictEqual(config, masked(config.profile, resolved, saved.token)) &&
+        !isDeepStrictEqual(config, masked(config.profile, resolved, saved.token, legacyMask)))
       throw Error('Masked configuration does not match the saved profile');
-    return { config: resolved, token: saved.token };
+    return { config: resolved, token: saved.token, profile: config.profile };
   }
   let pull, push;
   if (exact(config, ['store', 'theme', 'role', 'pull', 'push'])) {
@@ -54,19 +57,22 @@ function load(root, access = vault) {
 
 const validSecret = value => typeof value === 'string' && /^shptka_\S+$/.test(value);
 const validStore = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(value);
-function masked(profile, config, token) {
-  const hide = target => ({ ...target, theme: maskTheme(target.theme) });
+function masked(profile, config, token, format = maskTheme) {
+  const hide = target => ({ ...target, theme: format(target.theme) });
   return { profile, store: maskStore(config.store), password: maskToken(token),
     pull: hide(config.pull), push: hide(config.push) };
 }
 
 export function protectWorkspace(root, token, access = vault) {
-  const { config } = load(root, access);
+  const { config, token: current, profile } = load(root, access);
   if (!config || !validStore(config.store) || !validSecret(token)) invalid();
-  const id = randomUUID().replaceAll('-', '');
-  const record = { ...config, token };
-  access(id, record);
-  if (!isDeepStrictEqual(access(id), record)) throw Error('Profile readback failed. Configuration unchanged');
+  let id = profile;
+  if (!id || current !== token) {
+    id = randomUUID().replaceAll('-', '');
+    const record = { ...config, token };
+    access(id, record);
+    if (!isDeepStrictEqual(access(id), record)) throw Error('Profile readback failed. Configuration unchanged');
+  }
   write(root, filename, JSON.stringify(masked(id, config, token), null, 2) + '\n');
 }
 

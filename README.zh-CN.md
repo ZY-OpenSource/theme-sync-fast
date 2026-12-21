@@ -1,6 +1,6 @@
 # theme-sync-fast 使用说明
 
-正式主题和草稿主题都支持拉取、检查差异、预览和上传。0.6.0 支持在每个目录独立配置拉取和上传。工具不会发布或删除主题，无需安装 Shopify CLI。
+正式主题和草稿主题都支持拉取、检查差异、预览和上传。0.6.1 支持在每个目录独立配置拉取和上传。工具不会发布或删除主题，无需安装 Shopify CLI。
 
 ## 1. 获取密码、店铺域名和主题 ID
 
@@ -12,7 +12,7 @@
 ## 2. 安装
 
 ```sh
-npm install -g theme-sync-fast@0.6.0
+npm install -g theme-sync-fast@0.6.1
 ```
 
 Mac、Windows 和 Linux 使用相同的命令。PowerShell 如遇脚本执行限制，可用 `theme-sync-fast.cmd`。已有 0.4.0 或 0.5.0 配置的项目可直接跳到第 4 节。
@@ -104,13 +104,13 @@ theme-sync-fast protect
   "profile": "0123456789abcdef0123456789abcdef",
   "store": "****.myshopify.com",
   "password": "shptka_****A1B2",
-  "pull": { "enabled": true, "theme": "12345****", "role": "MAIN" },
-  "push": { "enabled": true, "theme": "98765****", "role": "UNPUBLISHED" }
+  "pull": { "enabled": true, "theme": "****6789", "role": "MAIN" },
+  "push": { "enabled": true, "theme": "****4321", "role": "UNPUBLISHED" }
 }
 ```
 
 - `password` 是 **Shopify Theme Access 密码**的打码提示，只显示 `shptka_` 前缀和末四位。首次设置或更换密码时，运行 `theme-sync-fast login`，按提示输入 Theme Access 应用生成的完整密码。请勿输入 Shopify 账号登录密码，也不要手动填写此字段。
-- `profile` 是本机凭据的随机编号。店铺域名隐藏首段，主题 ID 隐藏末四位。
+- `profile` 是本机凭据的随机编号。店铺域名隐藏首段，主题 ID 只显示末四位。已有 0.6.0 配置的用户可运行一次 `theme-sync-fast protect`，使用已保存的凭据更新打码格式。
 - 可修改 `enabled` 控制对应方向。不要手改编号、打码字段或角色。切换主题、换电脑或丢失凭据时，按第 3 节重新填写完整配置，再运行 `login`。旧凭据不会自动撤销。
 - 受保护的配置必须能读取本机凭据，读取失败会停止。环境变量优先提供请求密码，不能恢复隐藏的目标。CI 可使用未打码的本地配置和环境变量。
 - 打码不会清除 Git 历史或快照。请忽略配置和 `.theme-sync-fast/`。不要把完整密码写入 JSON 或提交到 Git。
@@ -122,7 +122,7 @@ theme-sync-fast pull
 theme-sync-fast status
 ```
 
-默认使用当前目录，切换目录可用 `--path ./work`。配置中已有店铺和主题，无需重复输入。手动传入的 `--store` 和 `--theme` 必须与对应方向一致。`status` 检查拉取来源。终端显示 `****.myshopify.com` 和 `12345****`。保护后的配置也会打码。快照和 Node.js 库仍使用完整值。
+默认使用当前目录，切换目录可用 `--path ./work`。配置中已有店铺和主题，无需重复输入。手动传入的 `--store` 和 `--theme` 必须与对应方向一致。`status` 检查拉取来源。终端显示 `****.myshopify.com` 和 `****6789`。保护后的配置也会打码。快照和 Node.js 库仍使用完整值。
 
 ### 预览和上传
 

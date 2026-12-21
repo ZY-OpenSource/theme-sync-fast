@@ -12,7 +12,7 @@ export function maskStore(store) {
 }
 
 export function maskTheme(id) {
-  return id.slice(0, -4) + '****';
+  return '****' + id.slice(-4);
 }
 
 // Native prompts keep secrets out of argv, shell history and workspace files.

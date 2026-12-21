@@ -39,7 +39,7 @@ test('CLI uses cwd, masks identifiers and never writes on plain push', t => {
     assert.equal(status, 0, stderr);
     const report = JSON.parse(stdout);
     assert.equal(report.store, '****.myshopify.com');
-    assert.equal(report.theme, '12345****');
+    assert.equal(report.theme, '****6789');
     if (command === 'push') {
       assert.equal(report.preview, true);
       assert.deepEqual(report.changes, ['assets/test.js']);

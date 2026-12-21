@@ -428,7 +428,7 @@ test('credential helpers use native prompts with no password argument', async ()
   const store = 'example.myshopify.com';
   const value = 'shptka_fixture1234';
   assert.equal(maskStore(store), '****.myshopify.com');
-  assert.equal(maskTheme('123456789'), '12345****');
+  assert.equal(maskTheme('123456789'), '****6789');
   assert.equal(maskToken(value), 'shptka_****1234');
   assert.throws(() => storedToken('../bad', true), /store/);
   for (const platform of ['darwin', 'linux', ...(process.platform === 'win32' ? ['win32'] : [])]) {
@@ -461,14 +461,26 @@ test('protect verifies the profile before replacing configuration and masks both
   const visible = JSON.parse(read(path));
   assert.equal(visible.store, '****.myshopify.com');
   assert.equal(visible.password, 'shptka_****A1B2');
-  assert.equal(visible.pull.theme, '12345****');
-  assert.equal(visible.push.theme, '98765****');
+  assert.equal(visible.pull.theme, '****6789');
+  assert.equal(visible.push.theme, '****4321');
   assert.doesNotMatch(read(path).toString(), /example|123456789|987654321/);
   const resolve = command => workspacePolicy(directory, { command }, access);
   assert.equal(resolve('status').theme, config.pull.theme);
   assert.equal(resolve('pull').token, secret);
   assert.ok(!JSON.stringify(resolve('pull')).includes(secret));
   assert.throws(() => resolve('push'), /disabled/);
+  const legacy = structuredClone(visible);
+  legacy.pull.theme = '12345****';
+  legacy.push.theme = '98765****';
+  edit(JSON.stringify(legacy), path);
+  assert.equal(resolve('pull').theme, config.pull.theme);
+  assert.throws(() => resolve('push'), /disabled/);
+  protectWorkspace(directory, secret, access);
+  assert.deepEqual(JSON.parse(read(path)), visible);
+  assert.equal(records.size, 1);
+  legacy.pull.theme = '****1111';
+  edit(JSON.stringify(legacy), path);
+  assert.throws(() => resolve('pull'), /does not match/);
   visible.push.enabled = true;
   edit(JSON.stringify(visible), path);
   assert.equal(resolve('push').theme, config.push.theme);
