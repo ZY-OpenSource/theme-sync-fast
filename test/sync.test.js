@@ -381,3 +381,60 @@ test('README examples resolve the documented targets in both languages', async t
     }
   }
 });
+
+test('automatic push previews and verifies changes without uploading project files', async t => {
+  const { run, edit, remote, state } = setup(t);
+  const auto = (apply = false) => run('push', { auto: true, apply });
+  await run('pull', { files: [file] });
+  await assert.rejects(auto(), /full pull/);
+  await run('pull');
+  assert.deepEqual((await auto()).changes, []);
+  edit('edited');
+  edit('new', 'assets/new.css');
+  edit('source', 'assets/private.js.map');
+  edit('local', 'assets/.hidden.js');
+  edit('private', 'test.js');
+  assert.deepEqual((await auto()).changes, [file, 'assets/new.css']);
+  assert.deepEqual(state.writes, []);
+  assert.equal((await auto(true)).verified, 2);
+  assert.equal(remote.size, 2);
+  assert.deepEqual((await auto()).changes, []);
+  remote.set(file, Buffer.from('external'));
+  assert.deepEqual((await auto()).changes, []);
+  edit('collision');
+  await assert.rejects(auto(true), /Remote conflict/);
+  assert.equal(remote.get(file).toString(), 'external');
+});
+
+test('automatic cross-theme push still requires preview and honors disabled uploads', async t => {
+  const { op, edit, config, save, state } = split(t);
+  await op('pull');
+  const auto = (apply = false) => op('push', { auto: true, apply });
+  assert.deepEqual((await auto()).changes, []);
+  edit('local');
+  await assert.rejects(auto(true), /Preview/);
+  assert.deepEqual((await auto()).changes, [file]);
+  config.push.enabled = false;
+  save();
+  await assert.rejects(auto(true), /disabled/);
+  assert.deepEqual(state.writes, []);
+});
+
+test('credential helpers use native prompts with no password argument', async () => {
+  const { storedToken, maskToken, maskTheme, maskStore } = await import('../src/credentials.js');
+  const store = 'example.myshopify.com';
+  const value = 'shptka_fixture1234';
+  assert.equal(maskStore(store), '****.myshopify.com');
+  assert.equal(maskTheme('123456789'), '12345****');
+  assert.equal(maskToken(value), 'shptka_****1234');
+  assert.throws(() => storedToken('../bad', true), /store/);
+  for (const platform of ['darwin', 'linux', ...(process.platform === 'win32' ? ['win32'] : [])]) {
+    const calls = [];
+    const run = (...args) => { calls.push(args); return { status: 0, stdout: value }; };
+    assert.equal(storedToken(store, true, run, platform), value);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0][2].stdio, 'inherit');
+    assert.ok(!JSON.stringify(calls).includes(value));
+    assert.throws(() => storedToken(store, false, () => ({ status: 1 }), platform), /login/);
+  }
+});

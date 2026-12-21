@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { workspacePolicy } from './policy.js';
 import { themeClient } from './draft.js';
-import { checked, hash, read, validate, write } from './files.js';
+import { checked, hash, read, themeFiles, validate, write } from './files.js';
 
 function unique(names) {
   const seen = new Set();
@@ -19,7 +19,8 @@ export async function sync(options) {
   const { command, directory, files = [], apply = false } = options;
   if (!['status', 'pull', 'push'].includes(command) || !directory || !Array.isArray(files))
     throw Error('Specify status, pull or push and a workspace path');
-  if (command === 'push' && !files.length) throw Error('Push requires explicit file paths');
+  const auto = command === 'push' && options.auto === true && !files.length;
+  if (command === 'push' && !auto && !files.length) throw Error('Push requires explicit file paths');
   if (apply && (command !== 'push' || apply !== true)) throw Error('Only push accepts --apply');
   unique(files);
   if (command === 'pull') mkdirSync(resolve(directory), { recursive: true });
@@ -30,8 +31,8 @@ export async function sync(options) {
   const api = themeClient({ ...options, store, theme, command, apply, expectedRole: policy.role });
   const inventory = await api.inventory();
   if (!inventory.size) throw Error('Empty remote inventory');
-  unique(new Set([...inventory.keys(), ...files]));
-  const names = files.length ? [...files] : [...inventory.keys()];
+  const names = auto ? themeFiles(root) : files.length ? [...files] : [...inventory.keys()];
+  unique(new Set([...inventory.keys(), ...names]));
   const changes = new Map(), expected = new Map(), hashes = new Map();
   const report = { command, store, theme, role: api.role, checked: names.length, unchanged: 0, preserved: [], changes: [], verified: 0 };
   const state = checked(root, '.theme-sync-fast');
@@ -55,6 +56,7 @@ export async function sync(options) {
     }
     const baseline = JSON.parse(read(state, index) ?? 'null') ?? { store, theme, records: {} };
     if (baseline.store !== store || baseline.theme !== theme) throw Error('Workspace belongs to a different theme');
+    if (auto && !(pulled ?? baseline).full) throw Error('Run a full pull before automatic push or specify --only');
     const records = baseline.records;
     const commit = () => write(state, index, JSON.stringify(baseline, null, 2));
     const backup = () => report.backup ??= mkdtempSync(join(state, 'backup-'));
@@ -84,6 +86,10 @@ export async function sync(options) {
         }
         changes.set(name, bytes);
         report.changes.push(name);
+        continue;
+      }
+      if (auto && old && local === old.sha) {
+        report.unchanged++;
         continue;
       }
       const known = Boolean(remote?.checksumMd5 && remote.checksumMd5 === old?.md5);

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { lstatSync, readdirSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const hash = (bytes, algorithm = 'sha256') =>
@@ -38,4 +38,23 @@ export function write(root, name, bytes) {
   const temp = target + '.' + randomUUID();
   writeFileSync(temp, bytes, { flag: 'wx', mode: 0o600 });
   renameSync(temp, target);
+}
+
+// Discover only deployable content inside theme directories. Reject links.
+export function themeFiles(root) {
+  const result = [];
+  function visit(folder) {
+    const dir = checked(root, folder);
+    if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const name = folder + '/' + entry.name;
+      if (entry.isDirectory()) visit(name);
+      else if (!entry.isFile()) throw Error('Unsafe filesystem entry: ' + name);
+      else if (/\.(liquid|json|css|js|mjs|html|svg|txt|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|mp4|webm|glb|usdz)$/i.test(name))
+        result.push(validate(name));
+    }
+  }
+  for (const folder of ['assets', 'blocks', 'config', 'layout', 'locales', 'sections', 'snippets', 'templates']) visit(folder);
+  return result.sort();
 }
