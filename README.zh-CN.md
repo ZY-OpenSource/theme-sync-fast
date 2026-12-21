@@ -1,6 +1,6 @@
 # theme-sync-fast 使用说明
 
-正式主题和草稿主题都支持拉取、检查差异、预览和上传。0.3.0 支持在每个目录独立配置拉取和上传。工具不会发布或删除主题，无需安装 Shopify CLI。
+正式主题和草稿主题都支持拉取、检查差异、预览和上传。0.4.0 支持在每个目录独立配置拉取和上传。工具不会发布或删除主题，无需安装 Shopify CLI。
 
 ## 1. 获取密码、店铺域名和主题 ID
 
@@ -16,7 +16,7 @@
 ### Mac 终端（zsh）
 
 ```zsh
-npm install -g theme-sync-fast@0.3.0
+npm install -g theme-sync-fast@0.4.0
 theme-sync-fast --help
 read -rs 'SHOPIFY_CLI_THEME_TOKEN?Theme Access password: '
 echo
@@ -29,7 +29,7 @@ theme-sync-fast status --store example.myshopify.com --theme 123456789 --path ./
 ### Windows（PowerShell）
 
 ```powershell
-npm.cmd install -g theme-sync-fast@0.3.0
+npm.cmd install -g theme-sync-fast@0.4.0
 theme-sync-fast.cmd --help
 $secret = Read-Host 'Theme Access password' -AsSecureString
 $env:SHOPIFY_CLI_THEME_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
@@ -43,7 +43,70 @@ theme-sync-fast.cmd status --store example.myshopify.com --theme 123456789 --pat
 
 ## 3. 分别配置拉取和上传
 
-未配置时，正式和草稿都能拉取，只有草稿能预览和上传。命令行和 Node.js 库都会读取 `--path` 或 `directory` 指定目录下的 `theme-sync-fast.json`。例如在 `./live/theme-sync-fast.json` 中开启正式主题上传。不要把密码写入配置。
+在空目录 `work` 里新建 `theme-sync-fast.json`，从下面三个示例中选一个完整复制，替换店铺域名和主题 ID。密码按第 2 节设置，别写进 JSON。命令行的 `--path` 和 Node.js 的 `directory` 都指向这个目录。
+
+| 字段 | 怎么填 |
+| --- | --- |
+| `theme` | 用引号包住主题 ID，指定操作哪个主题。 |
+| `role` | 填写预期的主题状态。`MAIN` 表示当前正式主题，`UNPUBLISHED` 表示未发布的草稿。 |
+| `enabled` | 用 `true` 或 `false` 分别控制拉取和上传。禁用上传也会禁止上传预览。即使禁用某个方向，也要填全三个字段。 |
+
+**为什么还要填 `role`？** 如果你把草稿发布成正式主题，它的 ID 没变，但状态变成了 `MAIN`。工具读取上传目标时发现与配置中的 `UNPUBLISHED` 不符，就会停止，避免误改线上店铺。此时请核对新的草稿 ID。`role` 不会发布主题，也不会授予上传权限。
+
+### 示例一　只拉取正式主题
+
+```json
+{
+  "store": "example.myshopify.com",
+  "pull": { "enabled": true, "theme": "123456789", "role": "MAIN" },
+  "push": { "enabled": false, "theme": "123456789", "role": "MAIN" }
+}
+```
+
+### 示例二　拉取和上传同一个草稿
+
+```json
+{
+  "store": "example.myshopify.com",
+  "pull": { "enabled": true, "theme": "987654321", "role": "UNPUBLISHED" },
+  "push": { "enabled": true, "theme": "987654321", "role": "UNPUBLISHED" }
+}
+```
+
+### 示例三　从正式主题拉取，上传到草稿
+
+```json
+{
+  "store": "example.myshopify.com",
+  "pull": { "enabled": true, "theme": "123456789", "role": "MAIN" },
+  "push": { "enabled": true, "theme": "987654321", "role": "UNPUBLISHED" }
+}
+```
+
+设置好密码后，在 `work` 的上级目录执行。三个示例都可以省略 `--store` 和 `--theme`，手动指定时必须与对应方向一致。`status` 始终检查拉取来源。
+
+```sh
+theme-sync-fast pull --path ./work
+theme-sync-fast status --path ./work
+```
+
+示例一到此结束。示例二和三中，先编辑 `work/assets/base.css`（或替换成实际文件），再预览。
+
+```sh
+theme-sync-fast push --path ./work --only assets/base.css
+```
+
+示例三分别保存来源和目标的快照。首次跨主题上传每个改动文件前，必须先预览，工具会在本地记录目标文件的状态。未修改的来源文件会列在 `sourceUnchanged` 中并跳过。新增文件需要先全量拉取来源。
+
+**上传会替换整个文件。** 如果 `targetDifferences` 列出了文件，说明草稿与拉取时的来源已有差异。请先对比并手动合并要保留的内容。确认输出中的 `theme` 为草稿 ID、`role` 为 `UNPUBLISHED`，并核对 `changes` 后再执行下面的命令。预览后如果目标文件被别人改动，工具会停止上传。
+
+```sh
+theme-sync-fast push --path ./work --only assets/base.css --apply
+```
+
+### 兼容旧版单主题配置（直接上传正式主题）
+
+未配置时，正式和草稿都能拉取，只有草稿能预览和上传。旧版五字段配置仍可使用。下面的例子在 `./live/theme-sync-fast.json` 中明确开启正式主题上传。
 
 ```json
 {
@@ -84,7 +147,7 @@ theme-sync-fast push --store example.myshopify.com --theme 987654321 --path ./dr
 - `status` 只检查远端清单中的文件。新增本地文件需要在上传时指定。
 - `push` 默认预览。确认后在原命令末尾加 `--apply` 才写入所选主题。用多个 `--only` 指定多个文件，不支持通配符。工具不执行构建、Theme Check、删除或发布。
 - 默认最多 8 批并发，可用 `--concurrency 4` 降低。限流时逐级减半，最低 1 批。每批最多读取 10 个文件，上传 50 个文件，按约 8 MiB 拆分。
-- 在主题项目的 `.gitignore` 中加入 `.theme-sync-fast/`。该目录包含同步快照、旧文件备份和操作记录，请勿提交或分享。一个工作目录只对应一个店铺和一个主题。
+- 在主题项目的 `.gitignore` 中加入 `.theme-sync-fast/`。该目录包含同步快照、旧文件备份和操作记录，请勿提交或分享。一个工作目录只对应一个店铺和一个拉取来源。
 - 只有回读 SHA-256 一致才更新上传基线。上传超时不会自动重发，部分文件可能已写入，请先在空目录拉取核对，再决定如何恢复。执行期间避免他人同时编辑或发布主题。
 
 采用 MIT 许可。真实上传前请先在独立测试草稿中验证。

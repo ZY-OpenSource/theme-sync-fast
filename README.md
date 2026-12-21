@@ -25,7 +25,7 @@ Run the commands one at a time in a trusted working directory. Replace the domai
 ### macOS (zsh)
 
 ```zsh
-npm install -g theme-sync-fast@0.3.0
+npm install -g theme-sync-fast@0.4.0
 theme-sync-fast --help
 read -rs 'SHOPIFY_CLI_THEME_TOKEN?Theme Access password: '
 echo
@@ -38,7 +38,7 @@ theme-sync-fast status --store example.myshopify.com --theme 123456789 --path ./
 ### Windows (PowerShell)
 
 ```powershell
-npm.cmd install -g theme-sync-fast@0.3.0
+npm.cmd install -g theme-sync-fast@0.4.0
 theme-sync-fast.cmd --help
 $secret = Read-Host 'Theme Access password' -AsSecureString
 $env:SHOPIFY_CLI_THEME_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
@@ -52,7 +52,70 @@ The password is available to processes launched from this shell. When finished, 
 
 ## 3. Configure a workspace
 
-Both the CLI and the library read `theme-sync-fast.json` directly inside the directory selected by `--path` or `directory`. Use one file per theme. For example, create `./live/theme-sync-fast.json` to allow live uploads. Keep credentials out of this file.
+Create `theme-sync-fast.json` in an empty folder named `work`. Copy one complete example and replace the domain and IDs. Set the password as in section 2 and keep it out of JSON. Point the CLI's `--path` or the library's `directory` at this folder.
+
+| Field | Value |
+| --- | --- |
+| `theme` | The quoted numeric ID selects a specific theme. |
+| `role` | The expected Shopify state. Use `MAIN` for the current live theme or `UNPUBLISHED` for a draft. |
+| `enabled` | Set each direction to `true` or `false`. Disabling push also disables previews. Include all three fields even when disabled. |
+
+**Why check the role?** Publishing a draft changes its role to `MAIN` while keeping its ID. Reading that target with `UNPUBLISHED` configured stops the operation before an accidental live upload. Check the new draft ID. Setting a role neither publishes a theme nor grants write access.
+
+### Example 1. Download the live theme and block uploads
+
+```json
+{
+  "store": "example.myshopify.com",
+  "pull": { "enabled": true, "theme": "123456789", "role": "MAIN" },
+  "push": { "enabled": false, "theme": "123456789", "role": "MAIN" }
+}
+```
+
+### Example 2. Pull and push the same draft
+
+```json
+{
+  "store": "example.myshopify.com",
+  "pull": { "enabled": true, "theme": "987654321", "role": "UNPUBLISHED" },
+  "push": { "enabled": true, "theme": "987654321", "role": "UNPUBLISHED" }
+}
+```
+
+### Example 3. Pull from live and push to a draft
+
+```json
+{
+  "store": "example.myshopify.com",
+  "pull": { "enabled": true, "theme": "123456789", "role": "MAIN" },
+  "push": { "enabled": true, "theme": "987654321", "role": "UNPUBLISHED" }
+}
+```
+
+From the parent of `work`, run these commands for any example. You can omit `--store` and `--theme`. If supplied, they must match the configured direction. Status always checks the pull source.
+
+```sh
+theme-sync-fast pull --path ./work
+theme-sync-fast status --path ./work
+```
+
+Stop here for example 1. For examples 2 and 3, edit `work/assets/base.css` (substitute an existing file) and preview.
+
+```sh
+theme-sync-fast push --path ./work --only assets/base.css
+```
+
+Example 3 keeps separate snapshots. Preview each edited file before its first cross-theme upload to record the destination state locally. Files unchanged since the source pull are skipped under `sourceUnchanged`. New files require a full source pull first.
+
+**Uploads replace entire files.** Paths in `targetDifferences` already differ from the pulled source. Compare them and manually merge any draft edits you want to keep. Review `changes`, confirm the draft ID in `theme` and check that `role` is `UNPUBLISHED` before applying. A destination file changed after preview blocks its upload.
+
+```sh
+theme-sync-fast push --path ./work --only assets/base.css --apply
+```
+
+### Legacy single-theme configuration with live uploads
+
+The five-field format still works. The following example explicitly enables live uploads in `./live/theme-sync-fast.json`.
 
 ```json
 {
@@ -93,7 +156,7 @@ In one comparison on the same machine and draft, two Shopify CLI full pulls stop
 | --- | --- |
 | status | Compare remote metadata with the local workspace. No writes. |
 | pull | Download new and changed files. Preserve local edits and stop on conflicting versions. |
-| push | Preview named local files. Existing remote files need a matching baseline from a prior pull. |
+| push | Preview named local files. Cross-theme previews record destination hashes locally. |
 | push --apply | Recheck, back up, upload and verify each named change. |
 
 Use `--only` repeatedly for exact paths relative to the theme root, using forward slashes. Globs are rejected. Use `--concurrency 4` to lower the maximum. The default and maximum are 8. Pull and status start with remote inventory, so locally created files appear only when explicitly selected for push. The tool never switches the published theme or deletes remote files. The tool transfers built files and does not run a build or Theme Check.
@@ -102,7 +165,7 @@ Output is JSON on stdout. Diagnostics go to stderr. Exit code 1 signals failure.
 
 ## Library
 
-Install locally with `npm install theme-sync-fast@0.3.0`.
+Install locally with `npm install theme-sync-fast@0.4.0`.
 
 ```js
 import { sync } from 'theme-sync-fast';
@@ -123,7 +186,7 @@ The same function accepts `status` and `push`. A push requires a nonempty `files
 
 ## Safety and recovery
 
-- Use a trusted directory dedicated to one store and theme. Exclude `.theme-sync-fast/` in **your theme repository**. It contains a hash snapshot, backups and transfer journals. Keep it private. Do not commit or package it. Clear old backups manually after verification.
+- Use a trusted directory dedicated to one store and one pull source. Exclude `.theme-sync-fast/` in **your theme repository**. It contains a hash snapshot, backups and transfer journals. Keep it private. Do not commit or package it. Clear old backups manually after verification.
 - Each request verifies the requested theme ID and role on theme reads. Full refreshes paginate inventory. Content requests fetch up to 10 paths per batch. Uploads use up to 50 files and about 8 MiB of encoded file data per batch. The tool buffers changed files in memory.
 - The shared request cap halves on HTTP 429 or GraphQL throttling, down to one. Downloads retry transient failures. Signed asset URLs must use the supported Shopify storage host and never receive store credentials.
 - Before writing, the tool compares remote bytes with the verified snapshot. It stops if a theme read detects a role change. Checks and writes are separate requests. Avoid concurrent edits and publishing during sync.

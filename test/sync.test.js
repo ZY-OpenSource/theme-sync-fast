@@ -31,13 +31,15 @@ function setup(t) {
     const { variables: v, query } = JSON.parse(opts.body);
     if (query.startsWith('query VerifyJob')) return Response.json({ data: { job: { id: v.id, done: true } } });
     assert.ok(['123','456'].some(id => v.id === 'gid://shopify/OnlineStoreTheme/' + id));
+    const target = state.destination && v.id.endsWith('/456');
+    const files = target ? state.destination : remote;
     if (v.files) {
       state.writes.push(v.files.length);
       if (state.timeout) throw Error('timeout');
       if (state.throttle && state.writes.length === 1)
         return Response.json({ errors: [{ extensions: { code: 'THROTTLED' } }] });
       for (const { filename, body } of v.files)
-        remote.set(filename, state.corrupt ? Buffer.from('incorrect') : Buffer.from(body.value, body.type === 'TEXT' ? 'utf8' : 'base64'));
+        files.set(filename, state.corrupt ? Buffer.from('incorrect') : Buffer.from(body.value, body.type === 'TEXT' ? 'utf8' : 'base64'));
       return Response.json({ data: { themeFilesUpsert: { userErrors: [], upsertedThemeFiles: v.files,
         job: state.job ? { id: 'test', done: false } : null } } });
     }
@@ -48,17 +50,17 @@ function setup(t) {
       state.peak = Math.max(state.peak, ++state.active);
       await pause(5);
       state.active--;
-      if (state.race && state.reads === 3) remote.set(file, Buffer.from('concurrent'));
+      if (state.race && state.reads === 3) files.set(file, Buffer.from('concurrent'));
     }
-    const all = v.names ?? [...remote.keys()];
+    const all = v.names ?? [...files.keys()];
     const more = !v.names && all.length > 1 && !v.after;
     const names = more ? all.slice(0, 1) : v.after ? all.slice(1) : all;
-    const nodes = names.filter(n => remote.has(n)).map(filename => {
-      const bytes = remote.get(filename);
+    const nodes = names.filter(n => files.has(n)).map(filename => {
+      const bytes = files.get(filename);
       const body = state.url ? { url: state.url } : { contentBase64: bytes.toString('base64') };
       return { filename, checksumMd5: hash(bytes, 'md5'), body: v.body ? body : null };
     });
-    return Response.json({ data: { theme: { id: v.id, role: state.role,
+    return Response.json({ data: { theme: { id: v.id, role: target ? state.destinationRole : state.role,
       files: { nodes, pageInfo: { hasNextPage: more, endCursor: 'next' } } } } });
   });
   const configure = (overrides = {}) => edit(JSON.stringify({
@@ -289,4 +291,93 @@ test('live theme becoming unpublished before write aborts the upload', async t =
   state.nextRole = 'UNPUBLISHED';
   await assert.rejects(run('push', { files: [file], apply: true }), /role changed/);
   assert.deepEqual(state.writes, []);
+});
+
+function split(t) {
+  const f = setup(t);
+  f.state.role = 'MAIN';
+  f.state.destinationRole = 'UNPUBLISHED';
+  f.state.destination = new Map([[file, Buffer.from('draft')]]);
+  const config = {
+    store: 'example.myshopify.com',
+    pull: { enabled: true, theme: '123', role: 'MAIN' },
+    push: { enabled: true, theme: '456', role: 'UNPUBLISHED' }
+  };
+  const save = () => f.edit(JSON.stringify(config), 'theme-sync-fast.json');
+  save();
+  const op = (command, args) => f.run(command, { store: undefined, theme: undefined, ...args });
+  return { ...f, config, save, op, upload: apply => op('push', { files: [file], apply }) };
+}
+
+test('separate destinations preserve inherited differences and source snapshot', async t => {
+  const { op, upload, edit, remote, state } = split(t);
+  assert.equal((await op('pull')).theme, '123');
+  assert.equal((await op('status')).theme, '123');
+  assert.deepEqual((await upload(false)).sourceUnchanged, [file]);
+  edit('modified');
+  await assert.rejects(upload(true), /Preview/);
+  const preview = await upload(false);
+  assert.equal(preview.theme, '456');
+  assert.deepEqual(preview.targetDifferences, [file]);
+  assert.deepEqual(state.writes, []);
+  const result = await upload(true);
+  assert.equal(result.verified, 1);
+  assert.equal(readFileSync(join(result.backup,file),'utf8'), 'draft');
+  assert.equal(remote.get(file).toString(), 'original');
+  assert.equal(state.destination.get(file).toString(), 'modified');
+  assert.deepEqual((await op('pull')).preserved, [file]);
+  assert.deepEqual((await upload(false)).changes, []);
+});
+
+test('target changed or published after preview blocks writes', async t => {
+  const { op, upload, edit, state } = split(t);
+  await op('pull');
+  edit('modified');
+  await upload(false);
+  state.destination.set(file, Buffer.from('unrelated'));
+  await assert.rejects(upload(true), /Remote conflict/);
+  state.destinationRole = 'MAIN';
+  await assert.rejects(upload(true), /Expected UNPUBLISHED, got MAIN/);
+  assert.deepEqual(state.writes, []);
+});
+
+test('config rejects overrides, disabled push and inconsistent roles', async t => {
+  const { op, upload, config, save } = split(t);
+  await assert.rejects(op('pull', { theme: '456' }), /does not match/);
+  await assert.rejects(upload(false), /Pull the configured source/);
+  config.push.enabled = false;
+  save();
+  await assert.rejects(upload(false), /disabled/);
+  config.push.theme = '123';
+  save();
+  await assert.rejects(op('pull'), /Invalid/);
+});
+
+test('cross-theme new file requires full pull and a preview', async t => {
+  const { op, edit, state } = split(t);
+  const name = 'assets/new.js';
+  await op('pull', { files: [file] });
+  edit('new', name);
+  await assert.rejects(op('push', { files: [name] }), /Full source/);
+  await op('pull');
+  await op('push', { files: [name] });
+  await op('push', { files: [name], apply: true });
+  assert.equal(state.destination.get(name).toString(), 'new');
+});
+
+test('README examples resolve the documented targets in both languages', async t => {
+  const { directory, edit } = setup(t);
+  const { workspacePolicy } = await import('../src/policy.js');
+  for (const path of ['README.md', 'README.zh-CN.md']) {
+    const doc = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+    const blocks = [...doc.matchAll(/\x60{3}json\n([^\x60]+)\x60{3}/g)];
+    assert.equal(blocks.length, 4);
+    for (const [i, match] of blocks.entries()) {
+      edit(match[1], 'theme-sync-fast.json');
+      const resolve = command => workspacePolicy(directory, { command });
+      assert.equal(resolve('pull').theme, i === 1 ? '987654321' : '123456789');
+      if (!i) assert.throws(() => resolve('push'), /disabled/);
+      else assert.equal(resolve('push').theme, i === 3 ? '123456789' : '987654321');
+    }
+  }
 });

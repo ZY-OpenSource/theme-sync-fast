@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { sync } from '../src/sync.js';
 
-const help = `theme-sync-fast <status|pull|push> --store SHOP.myshopify.com --theme ID --path DIR [options]
+const help = `theme-sync-fast <status|pull|push> --path DIR [--store SHOP.myshopify.com --theme ID] [options]
 
   --only FILE       Exact theme path, repeatable. Required for push.
   --concurrency N   Maximum simultaneous requests (1–8, default 8).
@@ -12,7 +12,8 @@ const help = `theme-sync-fast <status|pull|push> --store SHOP.myshopify.com --th
 Configure store, theme, role, pull and push in DIR/theme-sync-fast.json.
 Without it, both roles allow pulls and only drafts allow pushes.
 Live uploads require role MAIN and push enabled. Changes affect the store immediately.
-Use a separate path for each theme. Supply SHOPIFY_CLI_THEME_TOKEN through
+Pull/status use the source. Preview each new cross-theme file before --apply.
+Supply SHOPIFY_CLI_THEME_TOKEN through
 the environment. Pull before editing. No remote deletion or publishing.`;
 
 try {

@@ -16,7 +16,7 @@ function unique(names) {
 // Snapshot records describe only the last bytes verified on both sides.
 // Never infer permission to overwrite an unknown version from a new inventory.
 export async function sync(options) {
-  const { command, store, theme, directory, files = [], apply = false } = options;
+  const { command, directory, files = [], apply = false } = options;
   if (!['status', 'pull', 'push'].includes(command) || !directory || !Array.isArray(files))
     throw Error('Specify status, pull or push and a workspace path');
   if (command === 'push' && !files.length) throw Error('Push requires explicit file paths');
@@ -24,8 +24,10 @@ export async function sync(options) {
   unique(files);
   if (command === 'pull') mkdirSync(resolve(directory), { recursive: true });
   const root = realpathSync(directory);
-  const policy = workspacePolicy(root, { store, theme, command });
-  const api = themeClient({ ...options, command, apply, expectedRole: policy.role });
+  const policy = workspacePolicy(root, options);
+  const { store, theme, source } = policy;
+  const crossPush = command === 'push' && source && source !== theme;
+  const api = themeClient({ ...options, store, theme, command, apply, expectedRole: policy.role });
   const inventory = await api.inventory();
   if (!inventory.size) throw Error('Empty remote inventory');
   unique(new Set([...inventory.keys(), ...files]));
@@ -33,14 +35,24 @@ export async function sync(options) {
   const changes = new Map(), expected = new Map(), hashes = new Map();
   const report = { command, store, theme, role: api.role, checked: names.length, unchanged: 0, preserved: [], changes: [], verified: 0 };
   const state = checked(root, '.theme-sync-fast');
-  const writing = command === 'pull' || apply;
+  // A cross-theme preview records the initial destination hashes locally.
+  const writing = command === 'pull' || apply || crossPush;
   const lock = join(state, 'lock');
   if (writing) {
     mkdirSync(state, { recursive: true, mode: 0o700 });
     mkdirSync(lock);
   }
   try {
-    const index = 'snapshot.json';
+    const index = crossPush ? 'push-' + source + '-' + theme + '-' + api.role + '.json' : 'snapshot.json';
+    let pulled;
+    if (crossPush) {
+      pulled = JSON.parse(read(state, 'snapshot.json') ?? 'null');
+      if (!pulled || pulled.store !== store || pulled.theme !== source || !pulled.records)
+        throw Error('Pull the configured source theme first');
+      report.sourceTheme = source;
+      report.sourceUnchanged = [];
+      report.targetDifferences = [];
+    }
     const baseline = JSON.parse(read(state, index) ?? 'null') ?? { store, theme, records: {} };
     if (baseline.store !== store || baseline.theme !== theme) throw Error('Workspace belongs to a different theme');
     const records = baseline.records;
@@ -52,6 +64,28 @@ export async function sync(options) {
       hashes.set(name, local);
       const remote = inventory.get(name);
       const old = records[name];
+      if (crossPush) {
+        if (!bytes) throw Error('Local file missing: ' + name);
+        const origin = pulled.records[name];
+        if (!origin && !pulled.full) throw Error('Full source pull required for new file: ' + name);
+        if (origin && !/^[a-f0-9]{64}$/.test(origin.sha)) throw Error('Invalid source snapshot: ' + name);
+        // Never promote an inherited difference just because the targets differ.
+        if (local === origin?.sha) {
+          report.sourceUnchanged.push(name);
+          report.unchanged++;
+          continue;
+        }
+        if (!old) {
+          if (apply) throw Error('Preview this cross-theme push before --apply: ' + name);
+          // Record both present and absent files. Verify again before any write.
+          expected.set(name, undefined);
+        } else {
+          expected.set(name, old.sha);
+        }
+        changes.set(name, bytes);
+        report.changes.push(name);
+        continue;
+      }
       const known = Boolean(remote?.checksumMd5 && remote.checksumMd5 === old?.md5);
       if (remote && bytes && ((known && old.sha === local) || hash(bytes, 'md5') === remote.checksumMd5)) {
         report.unchanged++;
@@ -88,20 +122,38 @@ export async function sync(options) {
         records[name] = { md5: inventory.get(name).checksumMd5, sha: hash(bytes) };
         report.verified++;
       }
+      if (!files.length) baseline.full = true;
       commit();
       return report;
     }
 
     report.preview = !apply;
-    async function verifyBefore(batch, save) {
+    async function verifyBefore(batch, save, initial = false) {
       const current = await api.download(batch);
       for (const [name, bytes] of current) {
-        if (hash(bytes) !== expected.get(name)) throw Error('Remote conflict: ' + name);
+        const currentHash = hash(bytes);
+        if (crossPush && expected.get(name) === undefined && !apply) {
+          records[name] = { sha: currentHash };
+          expected.set(name, currentHash);
+        }
+        if (currentHash !== expected.get(name)) throw Error('Remote conflict: ' + name);
         if (hash(read(root, name)) !== hashes.get(name)) throw Error('Local change: ' + name);
+        if (crossPush && initial) {
+          if (currentHash === hashes.get(name)) {
+            changes.delete(name);
+            report.unchanged++;
+            continue;
+          }
+          if (currentHash !== (pulled.records[name]?.sha ?? null)) report.targetDifferences.push(name);
+        }
         if (save && bytes) write(backup(), name, bytes);
       }
     }
-    await verifyBefore(report.changes, apply);
+    await verifyBefore(report.changes, apply, true);
+    if (crossPush) {
+      report.changes = [...changes.keys()];
+      if (!apply) commit();
+    }
     if (!apply || !changes.size) return report;
     const log = backup();
     const journal = status => write(log, 'transfer.json', JSON.stringify({ store, theme, status, files: report.changes }));
