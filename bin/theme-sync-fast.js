@@ -9,7 +9,8 @@ const help = `theme-sync-fast <status|pull|push> --store SHOP.myshopify.com --th
   --apply           Execute a push. Without it push is a preview.
   --help            Show this message.
 
-Only unpublished drafts are supported. Supply SHOPIFY_CLI_THEME_TOKEN through
+Pull and status accept live and unpublished themes. Push is draft-only.
+Use a separate path for each theme. Supply SHOPIFY_CLI_THEME_TOKEN through
 the environment. Pull before editing. No remote deletion or publishing.`;
 
 try {

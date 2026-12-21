@@ -1,8 +1,8 @@
 {
   "name": "theme-sync-fast",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
-  "description": "Incremental Shopify draft theme transfers with bounded concurrency and verified uploads",
+  "description": "Pull live and draft Shopify themes with bounded concurrency and verified draft-only uploads",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -14,8 +14,7 @@
   "files": [
     "bin",
     "src",
-    "README.md",
-    "README.zh-CN.md"
+    "README.md"
   ],
   "scripts": {
     "test": "node --test",

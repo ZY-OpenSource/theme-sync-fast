@@ -1,56 +1,70 @@
 # theme-sync-fast
 
-An npm CLI and Node.js library for incremental transfers to and from **unpublished Shopify themes**. It uses a Theme Access password, has no runtime dependencies and runs without Shopify CLI.
+Pull **live and unpublished Shopify themes** into separate local folders. Preview and upload changes to **unpublished drafts only**. Available as a CLI and a Node.js library with no runtime dependencies. Shopify CLI is optional.
 
-[简体中文](README.zh-CN.md) · [Theme Access setup](https://shopify.dev/docs/storefronts/themes/tools/theme-access)
+[简体中文](https://github.com/ZY-OpenSource/theme-sync-fast/blob/main/README.zh-CN.md) · [npm](https://www.npmjs.com/package/theme-sync-fast)
 
-## Install
+| Shopify role | pull | status | push preview | push --apply |
+| --- | --- | --- | --- | --- |
+| Live (MAIN) | Yes | Yes | Blocked | Blocked |
+| Draft (UNPUBLISHED) | Yes | Yes | Yes | Yes |
 
-Use Node.js 22 or newer.
+Version 0.2.0 adds live reads. The numeric ID selects a specific theme. If the merchant publishes a different theme, get its ID and use a new directory. Check the returned `role` to see which theme you read. No automatic switch to the latest live ID.
 
-```sh
-npm install -g theme-sync-fast
+## 1. Get your credentials and IDs
+
+1. Install [Node.js](https://nodejs.org/) 22 or newer. Run `node -v` to check.
+2. In the correct Shopify admin, install or open [Theme Access](https://apps.shopify.com/theme-access). Click **Create theme password**, enter the developer name and email, then **Create password**. Open the email link within seven days and save the password in a password manager. It is shown once. [Shopify instructions](https://shopify.dev/docs/storefronts/themes/tools/theme-access)
+3. Under **Settings → Domains**, copy the store's original `*.myshopify.com` domain. Use the hostname without https, a trailing slash or a custom storefront domain.
+4. Under **Online Store → Themes**, open the theme editor for the current theme or a theme in the library. In `admin.shopify.com/store/example/themes/123456789/editor`, the ID is `123456789`. Check the theme name before copying it.
+
+## 2. Install and pull
+
+Run the commands one at a time in a trusted working directory. Replace the domain and IDs. The examples use `123456789` for live and `987654321` for draft. Skip the other pull if you only need one theme. Use an empty folder for the first pull. At the password prompt paste your Theme Access password. Input is hidden. Never put it in a command argument or a tracked file.
+
+### macOS (zsh)
+
+```zsh
+npm install -g theme-sync-fast@0.2.0
 theme-sync-fast --help
+read -rs 'SHOPIFY_CLI_THEME_TOKEN?Theme Access password: '
+echo
+export SHOPIFY_CLI_THEME_TOKEN
+theme-sync-fast pull --store example.myshopify.com --theme 123456789 --path ./live
+theme-sync-fast pull --store example.myshopify.com --theme 987654321 --path ./draft
+theme-sync-fast status --store example.myshopify.com --theme 123456789 --path ./live
 ```
 
-For the library use `npm install theme-sync-fast` in your application.
+### Windows (PowerShell)
 
-## Try the local build
+```powershell
+npm.cmd install -g theme-sync-fast@0.2.0
+theme-sync-fast.cmd --help
+$secret = Read-Host 'Theme Access password' -AsSecureString
+$env:SHOPIFY_CLI_THEME_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
+$secret.Dispose()
+theme-sync-fast.cmd pull --store example.myshopify.com --theme 123456789 --path ./live
+theme-sync-fast.cmd pull --store example.myshopify.com --theme 987654321 --path ./draft
+theme-sync-fast.cmd status --store example.myshopify.com --theme 123456789 --path ./live
+```
 
-From the extracted project, run:
+The password is available to processes launched from this shell. When finished, run `unset SHOPIFY_CLI_THEME_TOKEN` in zsh or `Remove-Item Env:SHOPIFY_CLI_THEME_TOKEN` in PowerShell. For unattended use, inject the variable through a secret manager.
+
+## 3. Pull one file or update a draft
+
+The first command retrieves a single file. For the second, edit an existing file in the draft folder and preview the change. Replace `assets/base.css` with an actual file. Run the third command only after reviewing the preview. Use `theme-sync-fast.cmd` in PowerShell.
 
 ```sh
-npm test
-npm pack --offline
-npm install --offline --prefix ../demo ./theme-sync-fast-0.1.0.tgz
-../demo/node_modules/.bin/theme-sync-fast --help
+theme-sync-fast pull --store example.myshopify.com --theme 123456789 --path ./live --only assets/base.css
+theme-sync-fast push --store example.myshopify.com --theme 987654321 --path ./draft --only assets/base.css
+theme-sync-fast push --store example.myshopify.com --theme 987654321 --path ./draft --only assets/base.css --apply
 ```
 
-Use a separate directory for your theme. Set `SHOPIFY_CLI_THEME_TOKEN` in your environment with a password manager or a masked CI secret. The name is compatible with Shopify CLI. The CLI itself is optional. Never put the password in a command argument, theme file, issue or commit.
+## Measurements
 
-For a local Bash session, you can use a hidden prompt:
+In one comparison on the same machine and draft, two Shopify CLI full pulls stopped at 150 of 441 files after 189.44 s and 212.96 s with premature connection closure. The original direct reader finished in 13.68 s. These are observations from one environment. Neither CLI attempt completed, so there is no valid full-download speed ratio.
 
-```bash
-read -rsp 'Theme Access password: ' SHOPIFY_CLI_THEME_TOKEN
-export SHOPIFY_CLI_THEME_TOKEN
-echo
-```
-
-## Pull, inspect, then push
-
-Replace the example domain and numeric theme ID. The example uses the global command and Bash arrays. For a local build, set the tool variable to the local executable path instead.
-
-```bash
-tool=theme-sync-fast
-target=(--store example.myshopify.com --theme 123456789 --path ../my-draft)
-"$tool" pull "${target[@]}"
-"$tool" status "${target[@]}"
-# Edit a file in ../my-draft, then preview the upload.
-"$tool" push "${target[@]}" --only assets/base.css
-# Run this only after reviewing the target and change.
-"$tool" push "${target[@]}" --only assets/base.css --apply
-unset SHOPIFY_CLI_THEME_TOKEN
-```
+## Commands
 
 | Command | Behavior |
 | --- | --- |
@@ -65,6 +79,8 @@ Output is JSON on stdout. Diagnostics go to stderr. Exit code 1 signals failure.
 
 ## Library
 
+Install locally with `npm install theme-sync-fast@0.2.0`.
+
 ```js
 import { sync } from 'theme-sync-fast';
 
@@ -72,7 +88,7 @@ const report = await sync({
   command: 'pull',
   store: 'example.myshopify.com',
   theme: '123456789',
-  directory: './my-draft',
+  directory: './live',
   token: process.env.SHOPIFY_CLI_THEME_TOKEN,
   concurrency: 4,
   files: ['assets/base.css']
@@ -84,8 +100,8 @@ The same function accepts `status` and `push`. A push requires a nonempty `files
 
 ## Safety and recovery
 
-- Use a trusted directory dedicated to one store and draft. Exclude `.theme-sync-fast/` in **your theme repository**. It contains a hash snapshot, backups and transfer journals. Keep it private. Do not commit or package it. Clear old backups manually after verification.
-- Each request verifies the requested draft identity on theme reads. Full refreshes paginate inventory. Content requests fetch up to 10 paths per batch. Uploads use up to 50 files and about 8 MiB of encoded file data per batch. The tool buffers changed files in memory.
+- Use a trusted directory dedicated to one store and theme. Exclude `.theme-sync-fast/` in **your theme repository**. It contains a hash snapshot, backups and transfer journals. Keep it private. Do not commit or package it. Clear old backups manually after verification.
+- Each request verifies the requested theme ID and role on theme reads. Full refreshes paginate inventory. Content requests fetch up to 10 paths per batch. Uploads use up to 50 files and about 8 MiB of encoded file data per batch. The tool buffers changed files in memory.
 - The shared request cap halves on HTTP 429 or GraphQL throttling, down to one. Downloads retry transient failures. Signed asset URLs must use the supported Shopify storage host and never receive store credentials.
 - Before writing, the tool compares remote bytes with the verified snapshot. It stops if the target is no longer a draft. Checks and writes are separate requests. Avoid concurrent edits and publishing during sync.
 - Uploads can partially succeed. A timeout never triggers automatic write replay. Check the backup journal and pull into a new directory to inspect remote changes before retrying. SHA-256 readback must match before the snapshot advances. Server rewriting of JSON can cause a mismatch.
@@ -94,4 +110,4 @@ The same function accepts `status` and `push`. A push requires a nonempty `files
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/ZY-OpenSource/theme-sync-fast/blob/main/LICENSE).

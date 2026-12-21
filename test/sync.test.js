@@ -44,6 +44,7 @@ function setup(t) {
     if (v.body) {
       assert.ok(v.names.length <= 10);
       state.reads++;
+      if (state.reads === state.publishAt) state.role = 'MAIN';
       state.peak = Math.max(state.peak, ++state.active);
       await pause(5);
       state.active--;
@@ -96,14 +97,14 @@ test('preview, explicit push, binary create, async job and exact readback', asyn
   assert.deepEqual(state.writes, [2]);
 });
 
-test('block live themes, path escapes, wildcards and missing targets', async t => {
+test('block unsupported themes, path escapes, wildcards and missing targets', async t => {
   const { run, state } = setup(t);
   await assert.rejects(run('push'), /explicit/);
   for (const name of ['assets/../x.js', 'assets/*.js', 'config/.env', 'assets/a\\b.js'])
     await assert.rejects(run('pull', { files: [name] }), /Invalid/);
   await assert.rejects(run('pull', { store: 'example.org' }), /store/);
   await assert.rejects(run('pull', { concurrency: 9 }), /Concurrency/);
-  state.role = 'MAIN';
+  state.role = 'DEVELOPMENT';
   await assert.rejects(run('pull'), /unpublished/);
   assert.deepEqual(state.writes, []);
 });
@@ -180,6 +181,40 @@ test('empty inventories never erase local files', async t => {
 test('prevent changing stores within a workspace', async t => {
   const { run, state } = setup(t);
   await run('pull');
-  await assert.rejects(run('pull', { theme: '456' }), /different draft/);
+  await assert.rejects(run('pull', { theme: '456' }), /different theme/);
+  assert.deepEqual(state.writes, []);
+});
+
+test('live full, status, incremental and selective reads never allow preview or write', async t => {
+  const { run, remote, read, edit, state } = setup(t);
+  state.role = 'MAIN';
+  const second = 'assets/other.js';
+  remote.set(second, Buffer.from('second'));
+  assert.equal((await run('pull')).verified, 2);
+  assert.equal((await run('status')).role, 'MAIN');
+  assert.equal((await run('pull')).unchanged, 2);
+  remote.set(file, Buffer.from('updated'));
+  assert.equal((await run('pull', { files: [file] })).verified, 1);
+  assert.equal(read().toString(), 'updated');
+  edit('mine');
+  assert.deepEqual((await run('pull')).preserved, [file]);
+  for (const apply of [false, true])
+    await assert.rejects(run('push', { files: [file], apply }), /unpublished draft/);
+  assert.deepEqual(state.writes, []);
+});
+
+test('publication between inventory and download aborts the refresh', async t => {
+  const { run, state, directory } = setup(t);
+  state.publishAt = 1;
+  await assert.rejects(run('pull'), /role changed/);
+  assert.equal(existsSync(join(directory, file)), false);
+});
+
+test('publication during last preflight prevents the mutation', async t => {
+  const { run, state, edit, push } = setup(t);
+  await run('pull');
+  edit('changed');
+  state.publishAt = 3;
+  await assert.rejects(push(), /unpublished draft/);
   assert.deepEqual(state.writes, []);
 });

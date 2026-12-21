@@ -1,26 +1,61 @@
 # theme-sync-fast 使用说明
 
-只支持 Shopify **未发布的草稿主题**。需要 Node.js 22 或更高版本，无需 Shopify CLI。
+从 0.2.0 开始，正式主题和草稿主题都能用 `pull` 拉取、用 `status` 检查差异。**只有未发布的草稿支持上传和上传预览**。工具不会发布或删除主题，无需安装 Shopify CLI。
 
-## 安装
+## 1. 获取密码、店铺域名和主题 ID
+
+1. 安装 [Node.js](https://nodejs.org/) 22 或更高版本，执行 `node -v` 确认版本。
+2. 在目标店铺后台安装或打开 [Theme Access](https://apps.shopify.com/theme-access)，点 **Create theme password**，填写开发者姓名和邮箱，点 **Create password**。在 7 天内打开邮件链接，密码只能查看一次，请存入密码管理器。[官方说明](https://shopify.dev/docs/storefronts/themes/tools/theme-access)
+3. 到 **设置 → 域名**，复制店铺原始的 `*.myshopify.com` 域名，不带协议和路径。不要填自定义商城域名。
+4. 到 **在线商店 → 主题**，在当前主题或主题库中找到目标主题，打开主题编辑器。地址如 `admin.shopify.com/store/example/themes/123456789/editor`，其中 `123456789` 是主题 ID。
+
+## 2. 安装和拉取
+
+在一个可信的工作目录里逐条执行。请替换域名和主题 ID，示例中 `123456789` 代表正式主题，`987654321` 代表草稿。只需一个主题时跳过另一条拉取命令。首次使用空目录，两个主题分别保存在 `live` 和 `draft` 文件夹。看到密码提示时粘贴 Theme Access 密码，输入不会显示。
+
+### Mac 终端（zsh）
+
+```zsh
+npm install -g theme-sync-fast@0.2.0
+theme-sync-fast --help
+read -rs 'SHOPIFY_CLI_THEME_TOKEN?Theme Access password: '
+echo
+export SHOPIFY_CLI_THEME_TOKEN
+theme-sync-fast pull --store example.myshopify.com --theme 123456789 --path ./live
+theme-sync-fast pull --store example.myshopify.com --theme 987654321 --path ./draft
+theme-sync-fast status --store example.myshopify.com --theme 123456789 --path ./live
+```
+
+### Windows（PowerShell）
+
+```powershell
+npm.cmd install -g theme-sync-fast@0.2.0
+theme-sync-fast.cmd --help
+$secret = Read-Host 'Theme Access password' -AsSecureString
+$env:SHOPIFY_CLI_THEME_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
+$secret.Dispose()
+theme-sync-fast.cmd pull --store example.myshopify.com --theme 123456789 --path ./live
+theme-sync-fast.cmd pull --store example.myshopify.com --theme 987654321 --path ./draft
+theme-sync-fast.cmd status --store example.myshopify.com --theme 123456789 --path ./live
+```
+
+查看输出中的 `role`，`MAIN` 是正式主题，`UNPUBLISHED` 是草稿。命令按 ID 选择主题，如更换正式主题，请重新获取 ID 并换一个目录。当前终端的子进程可读取密码，用完后 Mac 执行 `unset SHOPIFY_CLI_THEME_TOKEN`，PowerShell 执行 `Remove-Item Env:SHOPIFY_CLI_THEME_TOKEN`。
+
+## 3. 单文件拉取和草稿上传
+
+第一条只拉取正式主题的指定文件。修改草稿目录中的文件后，执行第二条预览，确认后才执行第三条上传。请用实际文件路径替换 `assets/base.css`。Windows 可将命令名替换为 `theme-sync-fast.cmd`。
 
 ```sh
-npm install -g theme-sync-fast
-theme-sync-fast --help
+theme-sync-fast pull --store example.myshopify.com --theme 123456789 --path ./live --only assets/base.css
+theme-sync-fast push --store example.myshopify.com --theme 987654321 --path ./draft --only assets/base.css
+theme-sync-fast push --store example.myshopify.com --theme 987654321 --path ./draft --only assets/base.css --apply
 ```
 
-## 在本地运行
+## 测速记录
 
-在项目根目录执行 `npm test` 验证离线测试，执行 `theme-sync-fast --help` 查看帮助。也可以按 [英文说明](README.md) 在独立目录安装本地 npm 包。
+同一台电脑、同一份草稿的对比中，Shopify CLI 两次都在 150/441 个文件时连接中断，分别耗时 189.44 秒和 212.96 秒。最初的直连脚本用 13.68 秒拉完 441 个文件。这个结果只代表当次环境，无法据此计算完整下载的提速倍数。
 
-在 [Theme Access](https://shopify.dev/docs/storefronts/themes/tools/theme-access) 创建专用密码，用密码管理器注入环境变量 `SHOPIFY_CLI_THEME_TOKEN`。不要把密码写进项目或命令参数。以下示例使用 Bash，请替换店铺域名、草稿 ID 和目录。
-
-```bash
-target=(--store example.myshopify.com --theme 123456789 --path ../my-draft)
-theme-sync-fast pull "${target[@]}"
-theme-sync-fast status "${target[@]}"
-theme-sync-fast push "${target[@]}" --only assets/base.css
-```
+## 使用注意事项
 
 - 首次拉取请使用空目录。之后只下载有变化的文件，保留本地编辑。发现冲突时，请另拉一份到空目录进行比较。
 - `status` 只检查远端清单中的文件。新增本地文件需要在上传时指定。

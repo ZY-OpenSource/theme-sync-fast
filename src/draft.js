@@ -50,15 +50,26 @@ function* writeGroups(changes) {
   if (batch.length) yield batch;
 }
 
-export function draft({ store, theme, token, concurrency = 8 }) {
+export function themeClient({ command, store, theme, token, concurrency = 8 }) {
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(store) || typeof theme !== 'string' ||
-      !/^[1-9]\d*$/.test(theme)) throw Error('Specify a myshopify.com store and numeric draft theme ID');
+      !/^[1-9]\d*$/.test(theme)) throw Error('Specify a myshopify.com store and numeric theme ID');
   if (!/^shptka_\S+$/.test(token)) throw Error('Set SHOPIFY_CLI_THEME_TOKEN to a Theme Access password');
+  const readOnly = command === 'pull' || command === 'status';
+  let role;
+  function assertRole(target) {
+    if (target?.id !== id) throw Error('Theme ID missing or mismatched');
+    if (target.role !== 'UNPUBLISHED' && !(readOnly && target.role === 'MAIN'))
+      throw Error(readOnly ? 'Only live and unpublished themes can be read' : 'Push requires an unpublished draft');
+    if (role && target.role !== role) throw Error('Theme role changed during sync. Retry after reviewing the target.');
+    role = target.role;
+  }
   const slots = scheduler(concurrency);
   const id = 'gid://shopify/OnlineStoreTheme/' + theme;
   async function request(query, variables, guard) {
     return slots.run(async () => {
       guard?.();
+      if (query === update && (command !== 'push' || role !== 'UNPUBLISHED'))
+        throw Error('Cannot write to this theme');
       const response = await fetch(endpoint, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60000),
         headers: { 'Content-Type': 'application/json', 'X-Shopify-Shop': store, 'X-Shopify-Access-Token': token },
@@ -77,9 +88,7 @@ export function draft({ store, theme, token, concurrency = 8 }) {
     do {
       const data = await retryRead(() => request(filesQuery,
         { id, first: names?.length ?? 250, names, after, body: Boolean(names) }));
-      if (data?.theme?.id !== id || data.theme.role !== 'UNPUBLISHED') {
-        throw Error('Target must be the requested unpublished draft');
-      }
+      assertRole(data?.theme);
       const { nodes, pageInfo } = data.theme.files ?? {};
       if (!Array.isArray(nodes) || typeof pageInfo?.hasNextPage !== 'boolean') throw Error('Incomplete inventory');
       for (const node of nodes) {
@@ -171,5 +180,5 @@ export function draft({ store, theme, token, concurrency = 8 }) {
       if (saved.size !== names.length || names.some(n => !saved.has(n))) throw Error('Incomplete upload result');
     });
   }
-  return { inventory: () => list(), download, upload };
+  return { inventory: () => list(), download, upload, get role() { return role; } };
 }

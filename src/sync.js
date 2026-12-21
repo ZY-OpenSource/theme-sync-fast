@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { draft } from './draft.js';
+import { themeClient } from './draft.js';
 import { checked, hash, read, validate, write } from './files.js';
 
 function unique(names) {
@@ -21,7 +21,7 @@ export async function sync(options) {
   if (command === 'push' && !files.length) throw Error('Push requires explicit file paths');
   if (apply && (command !== 'push' || apply !== true)) throw Error('Only push accepts --apply');
   unique(files);
-  const api = draft(options);
+  const api = themeClient({ ...options, command });
   if (command === 'pull') mkdirSync(resolve(directory), { recursive: true });
   const root = realpathSync(directory);
   const inventory = await api.inventory();
@@ -29,7 +29,7 @@ export async function sync(options) {
   unique(new Set([...inventory.keys(), ...files]));
   const names = files.length ? [...files] : [...inventory.keys()];
   const changes = new Map(), expected = new Map(), hashes = new Map();
-  const report = { command, store, theme, checked: names.length, unchanged: 0, preserved: [], changes: [], verified: 0 };
+  const report = { command, store, theme, role: api.role, checked: names.length, unchanged: 0, preserved: [], changes: [], verified: 0 };
   const state = checked(root, '.theme-sync-fast');
   const writing = command === 'pull' || apply;
   const lock = join(state, 'lock');
@@ -40,7 +40,7 @@ export async function sync(options) {
   try {
     const index = 'snapshot.json';
     const baseline = JSON.parse(read(state, index) ?? 'null') ?? { store, theme, records: {} };
-    if (baseline.store !== store || baseline.theme !== theme) throw Error('Workspace belongs to a different draft');
+    if (baseline.store !== store || baseline.theme !== theme) throw Error('Workspace belongs to a different theme');
     const records = baseline.records;
     const commit = () => write(state, index, JSON.stringify(baseline, null, 2));
     const backup = () => report.backup ??= mkdtempSync(join(state, 'backup-'));
