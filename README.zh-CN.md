@@ -1,5 +1,20 @@
 # theme-sync-fast 使用说明
 
+## 新用户快速上手
+
+**首次配置只需执行一次 `login`，它会自动打码，无需再执行 `protect`。**
+
+1. **准备资料。** 安装 Node.js 22 或更高版本。按[第 1 节](#1-获取密码店铺域名和主题-id)获取 Shopify Theme Access 密码、原始店铺域名和主题 ID。
+2. **安装工具。** 在终端执行 `npm install -g theme-sync-fast@0.6.1`。
+3. **先建配置。** 进入主题项目根目录，首次拉取建议使用空目录。新建 `theme-sync-fast.json`，从[第 3 节](#3-分别配置拉取和上传)选一组示例，填写完整域名和主题 ID。不要填写密码，也不要自己加星号。
+4. **登录并自动打码。** 在同一目录执行 `theme-sync-fast login`，按提示输入 Theme Access 密码。工具将完整信息保存到本机凭据库，核对成功后自动打码配置中的域名、密码和两个主题 ID。
+5. **检查并拉取。** 执行 `theme-sync-fast status` 验证访问，再执行 `theme-sync-fast pull` 拉取主题。只读项目到此结束。
+6. **按需上传。** 允许上传的项目修改文件后，先执行 `theme-sync-fast push` 预览。确认目标和文件清单后，执行 `theme-sync-fast push --apply` 上传。
+
+**什么时候单独用 `protect`？** 例如你先保存了密码，后来才创建配置文件，或想更新旧配置的打码格式。只要本机已保存该店铺的密码，或已设置对应的 `SHOPIFY_CLI_THEME_TOKEN`，就可以在配置目录执行 `theme-sync-fast protect`，无需重新输入密码。
+
+## 工具简介
+
 正式主题和草稿主题都支持拉取、检查差异、预览和上传。0.6.1 支持在每个目录独立配置拉取和上传。工具不会发布或删除主题，无需安装 Shopify CLI。
 
 ## 1. 获取密码、店铺域名和主题 ID
@@ -89,7 +104,7 @@ Mac、Windows 和 Linux 使用相同的命令。PowerShell 如遇脚本执行限
 theme-sync-fast login
 ```
 
-已有 0.5.0 保存的密码，或已设置对应店铺的 `SHOPIFY_CLI_THEME_TOKEN`，可以跳过登录，在原配置所在目录执行一次：
+**只需单独打码时**，如果本机已保存该店铺的密码，或已设置对应的 `SHOPIFY_CLI_THEME_TOKEN`，可改用下面的命令。刚执行过 `login` 的新用户请跳过。
 
 ```sh
 theme-sync-fast protect

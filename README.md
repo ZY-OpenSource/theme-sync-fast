@@ -1,5 +1,20 @@
 # theme-sync-fast
 
+## Quick start for new users
+
+**Run `login` once after creating your configuration. It masks the file automatically, so you can skip `protect`.**
+
+1. **Gather your details.** Install Node.js 22 or later. Follow [section 1](#1-get-your-credentials-and-ids) to get your Shopify Theme Access password, original store domain and theme IDs.
+2. **Install the tool.** Run `npm install -g theme-sync-fast@0.6.1`.
+3. **Create the configuration first.** Open your theme root in the terminal. Start with an empty directory for your first pull. Create `theme-sync-fast.json` using one example from [section 3](#3-configure-a-workspace). Enter the full domain and theme IDs. Leave out the password and any masking characters.
+4. **Log in.** In the same directory, run `theme-sync-fast login` and enter your Theme Access password when prompted. The tool saves and verifies the full values in local credential storage, then masks the domain, password and both theme IDs in the file.
+5. **Check access and download.** Run `theme-sync-fast status` to verify access, then `theme-sync-fast pull` to download the theme. Stop here for a read-only project.
+6. **Upload if enabled.** After editing files, run `theme-sync-fast push` to preview changes. Review the destination and file list before running `theme-sync-fast push --apply` to upload.
+
+**When would I use `protect` on its own?** You might have saved the password before creating the configuration, or you might want to refresh the masking format in an older file. If this store's password is already saved locally or available through `SHOPIFY_CLI_THEME_TOKEN`, run `theme-sync-fast protect` in the configured directory without re-entering it.
+
+## Overview
+
 Sync **live and unpublished Shopify themes** from the current directory. Configure downloads and uploads independently for each workspace. Available as a CLI and a Node.js library with no runtime dependencies. Shopify CLI is optional.
 
 [简体中文](https://github.com/ZY-OpenSource/theme-sync-fast/blob/main/README.zh-CN.md) · [npm](https://www.npmjs.com/package/theme-sync-fast)
@@ -98,7 +113,7 @@ Run this from the configured directory. Paste the Theme Access password at the h
 theme-sync-fast login
 ```
 
-If the correct store password is already saved by 0.5.0 or set in `SHOPIFY_CLI_THEME_TOKEN`, skip login and run once in the configured project.
+**For standalone masking only**, use the following command instead if the store password is already saved locally or set in `SHOPIFY_CLI_THEME_TOKEN`. Skip this command if you just ran `login`.
 
 ```sh
 theme-sync-fast protect
