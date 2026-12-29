@@ -28,8 +28,9 @@ const update = `mutation SaveTheme($id: ID!, $files: [OnlineStoreThemeFilesUpser
 }`;
 const poll = 'query VerifyJob($id: ID!) { job(id: $id) { done id } }';
 
-function* writeGroups(changes) {
-  const max = 8 * 1024 * 1024;
+function writeGroups(changes, capacity) {
+  const groups = [], lengths = new Map();
+  const max = 8 * 1024 * 1024, maxFiles = 50;
   let batch = [], size = 0;
   for (const [filename, bytes] of changes) {
     const text = /\.(liquid|json|css|js|html|svg|txt|map)$/i.test(filename);
@@ -39,15 +40,37 @@ function* writeGroups(changes) {
     const file = { filename, body };
     const length = Buffer.byteLength(JSON.stringify(file)) + 1;
     if (length > max) throw Error('File exceeds encoded batch limit: ' + filename);
-    if (batch.length === 50 || size + length > max) {
-      yield batch;
+    lengths.set(file, length);
+    if (batch.length === maxFiles || size + length > max) {
+      groups.push(batch);
       batch = [];
       size = 0;
     }
     batch.push(file);
     size += length;
   }
-  if (batch.length) yield batch;
+  if (batch.length) groups.push(batch);
+  // Preserve packed batches when there is already enough work for every worker.
+  if (groups.length >= capacity || groups.length === changes.size) return groups;
+
+  // Spread large files first, using the encoded sizes including JSON escaping.
+  const files = groups.flat().sort((a, b) => lengths.get(b) - lengths.get(a));
+  const bins = Array.from({ length: Math.min(capacity, files.length) }, () => ({ files: [], size: 0 }));
+  for (const file of files) {
+    const length = lengths.get(file);
+    let target;
+    for (const bin of bins) {
+      if (bin.files.length === maxFiles || bin.size + length > max) continue;
+      if (!target || bin.size < target.size) target = bin;
+    }
+    if (!target) {
+      target = { files: [], size: 0 };
+      bins.push(target);
+    }
+    target.files.push(file);
+    target.size += length;
+  }
+  return bins.map(bin => bin.files);
 }
 
 export function themeClient({ command, apply, expectedRole, store, theme, token, concurrency = 8 }) {
@@ -154,7 +177,7 @@ export function themeClient({ command, apply, expectedRole, store, theme, token,
   }
 
   async function upload(changes, recheck) {
-    const batches = [...writeGroups(changes)];
+    const batches = writeGroups(changes, slots.cap);
     await pool(batches, slots, async (files, guard) => {
       const names = files.map(file => file.filename);
       let result;

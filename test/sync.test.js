@@ -13,7 +13,7 @@ function setup(t) {
   const directory = mkdtempSync(join(tmpdir(), 'sync-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const remote = new Map([[file, Buffer.from('original')]]);
-  const state = { writes: [], reads: 0, role: 'UNPUBLISHED', peak: 0, active: 0 };
+  const state = { writes: [], batches: [], peakWrites: 0, writing: 0, reads: 0, role: 'UNPUBLISHED', peak: 0, active: 0 };
   const options = { store: 'example.myshopify.com', theme: '123', token: 'shptka_fixture', directory };
   const run = (command, args) => sync({ ...options, command, ...args });
   const push = (files = [file]) => run('push', { apply: true, files });
@@ -35,6 +35,12 @@ function setup(t) {
     const files = target ? state.destination : remote;
     if (v.files) {
       state.writes.push(v.files.length);
+      state.batches.push(v.files.map(f => f.filename));
+      if (state.delayWrites) {
+        state.peakWrites = Math.max(state.peakWrites, ++state.writing);
+        await pause(15);
+        state.writing--;
+      }
       if (state.timeout) throw Error('timeout');
       if (state.throttle && state.writes.length === 1)
         return Response.json({ errors: [{ extensions: { code: 'THROTTLED' } }] });
@@ -99,7 +105,7 @@ test('preview, explicit push, binary create, async job and exact readback', asyn
   assert.deepEqual(remote.get(image), bytes);
   assert.equal(readFileSync(join(result.backup, file), 'utf8'), 'original');
   assert.equal((await push()).unchanged, 1);
-  assert.deepEqual(state.writes, [2]);
+  assert.deepEqual(state.writes, [1, 1]);
 });
 
 test('block unsupported themes, path escapes, wildcards and missing targets', async t => {
@@ -153,14 +159,34 @@ test('safe storage downloads only', async t => {
 });
 
 test('pagination, concurrency limit and upload batches', async t => {
-  const { run, remote, state, edit, push } = setup(t);
+  const { run, remote, state, edit } = setup(t);
   for (let i = 0; i < 100; i++) remote.set('assets/' + i + '.js', Buffer.from('one'));
   assert.equal((await run('pull')).verified, 101);
   assert.equal(state.peak, 8);
   for (const name of remote.keys()) edit('two', name);
-  await push([...remote.keys()]);
+  await run('push', { files: [...remote.keys()], apply: true, concurrency: 2 });
   assert.deepEqual(state.writes.sort((a,b) => a-b), [1,50,50]);
 });
+
+for (const concurrency of [8, 4, 1]) {
+  test('balance 11 uploads across ' + concurrency + ' workers', async t => {
+    const { run, remote, state, edit } = setup(t);
+    await run('pull');
+    const names = Array.from({ length: 11 }, (_, i) => 'assets/part-' + i + '.js');
+    const large = [names[3], names[6], names[10]];
+    for (const name of names) edit(large.includes(name) ? '"'.repeat(1000) : 'small', name);
+    state.delayWrites = true;
+    const result = await run('push', { files: names, apply: true, concurrency });
+    assert.equal(result.verified, names.length);
+    assert.equal(state.peakWrites, concurrency);
+    assert.equal(state.batches.length, concurrency);
+    assert.deepEqual(state.batches.flat().sort(), [...names].sort());
+    if (concurrency > 1) {
+      for (const name of large) assert.deepEqual(state.batches.find(batch => batch.includes(name)), [name]);
+    }
+    for (const name of names) assert.ok(remote.has(name));
+  });
+}
 
 test('explicit throttle permits a rechecked retry', async t => {
   const { run, edit, state, push } = setup(t);
