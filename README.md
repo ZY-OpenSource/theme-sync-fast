@@ -5,7 +5,7 @@
 **Run `login` once after creating your configuration. It masks the file automatically, so you can skip `protect`.**
 
 1. **Gather your details.** Install Node.js 22 or later. Follow [section 1](#1-get-your-credentials-and-ids) to get your Shopify Theme Access password, original store domain and theme IDs.
-2. **Install the tool.** Run `npm install -g theme-sync-fast@0.6.1`.
+2. **Install the tool.** Run `npm install -g theme-sync-fast@0.6.2`.
 3. **Create the configuration first.** Open your theme root in the terminal. Start with an empty directory for your first pull. Create `theme-sync-fast.json` using one example from [section 3](#3-configure-a-workspace). Enter the full domain and theme IDs. Leave out the password and any masking characters.
 4. **Log in.** In the same directory, run `theme-sync-fast login` and enter your Theme Access password when prompted. The tool saves and verifies the full values in local credential storage, then masks the domain, password and both theme IDs in the file.
 5. **Check access and download.** Run `theme-sync-fast status` to verify access, then `theme-sync-fast pull` to download the theme. Stop here for a read-only project.
@@ -14,6 +14,8 @@
 **When would I use `protect` on its own?** You might have saved the password before creating the configuration, or you might want to refresh the masking format in an older file. If this store's password is already saved locally or available through `SHOPIFY_CLI_THEME_TOKEN`, run `theme-sync-fast protect` in the configured directory without re-entering it.
 
 ## Overview
+
+**New in 0.6.2** — Small uploads now use available workers automatically. For example, 11 small files use 8 batches by default. Use `--concurrency 4` to limit this to 4 batches.
 
 Sync **live and unpublished Shopify themes** from the current directory. Configure downloads and uploads independently for each workspace. Available as a CLI and a Node.js library with no runtime dependencies. Shopify CLI is optional.
 
@@ -36,7 +38,7 @@ Without a configuration file, both roles allow pulls and only drafts allow pushe
 ## 2. Install
 
 ```sh
-npm install -g theme-sync-fast@0.6.1
+npm install -g theme-sync-fast@0.6.2
 ```
 
 Use the same commands on macOS, Windows and Linux. In PowerShell use `theme-sync-fast.cmd` if script execution is restricted. Existing 0.4.0 or 0.5.0 workspaces can skip to section 4.
@@ -191,7 +193,7 @@ Output is JSON on stdout. Diagnostics go to stderr. Exit code 1 signals failure.
 
 ## Library
 
-Install locally with `npm install theme-sync-fast@0.6.1`.
+Install locally with `npm install theme-sync-fast@0.6.2`.
 
 ```js
 import { sync } from 'theme-sync-fast';

@@ -394,8 +394,12 @@ test('cross-theme new file requires full pull and a preview', async t => {
 test('README examples resolve the documented targets in both languages', async t => {
   const { directory, edit } = setup(t);
   const { workspacePolicy } = await import('../src/policy.js');
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   for (const path of ['README.md', 'README.zh-CN.md']) {
     const doc = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+    const installs = [...doc.matchAll(/npm install (?:-g )?theme-sync-fast@([\w.-]+)/g)];
+    assert.ok(installs.length > 0, path);
+    for (const [, pinned] of installs) assert.equal(pinned, version, path);
     const blocks = [...doc.matchAll(/\x60{3}json\n([^\x60]+)\x60{3}/g)];
     assert.equal(blocks.length, 5);
     const generated = JSON.parse(blocks.pop()[1]);
