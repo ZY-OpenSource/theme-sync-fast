@@ -1,6 +1,6 @@
 {
   "name": "theme-sync-fast",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "license": "MIT",
   "description": "Pull and push live and draft Shopify themes with bounded concurrency and verified uploads",
   "type": "module",
